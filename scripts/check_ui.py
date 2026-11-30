@@ -6,6 +6,8 @@ import os
 BASE_URL = os.environ.get("SITE_TEST_URL", "http://127.0.0.1:3000").rstrip("/")
 SKILL_ROOT: Path = Path(__file__).resolve().parents[1] / "skills"
 SKILL_SLUGS: list[str] = sorted(path.parent.name for path in SKILL_ROOT.glob("*/SKILL.md"))
+BLOG_ROOT: Path = Path(__file__).resolve().parents[1] / "content" / "blog"
+BLOG_COUNT: int = len(list(BLOG_ROOT.glob("*.mdx")))
 
 def check() -> None:
  with sync_playwright() as p:
@@ -25,7 +27,7 @@ def check() -> None:
     assert canonical=='https://zhejian-homepage.vercel.app'+path+'?lang='+lang,(path,lang,canonical)
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'),path
     if path == '/blog':
-     assert page.locator('a[href^="/blog/"]').count()==27,'blog should expose all 27 notes'
+     assert page.locator('a[href^="/blog/"]').count()==BLOG_COUNT,'blog should expose every note'
      assert page.locator('.index-console').is_visible()
     if path == '/skills':
      assert page.get_by_role('heading',name='Agent Skills',exact=True).is_visible()

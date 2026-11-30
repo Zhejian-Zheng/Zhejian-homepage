@@ -1,0 +1,613 @@
+import ArticleLanguage from "@/app/components/ArticleLanguage";
+
+export const metadata = {
+  "title": "A2A for Multi-Agent Orchestration: Tasks, Handoffs, and Recovery",
+  "summary": "How A2A connects independent agents, and how to build discovery, parallel delegation, goal tracking, human input, and recovery around its task protocol.",
+  "publishedAt": "2026-11-30",
+  "tags": ["AI Agent", "A2A", "Workflow", "Security"],
+  "category": "agents",
+  "zh": {
+    "title": "A2A 协议与多 Agent 编排：任务委派、目标传递与故障恢复",
+    "summary": "从 A2A 官方规范出发，解释 Agent 发现、并行派发、任务状态、上下文传递、人工介入与故障恢复，以及编排层需要自行实现的部分。"
+  }
+};
+
+<ArticleLanguage language="en">
+
+An agent that researches vendors and an agent that writes reports may belong to different teams, use different frameworks, and run in separate services. They need a shared way to advertise capabilities, request work, ask for missing input, and deliver results.
+
+**A2A, short for Agent2Agent, defines that communication contract.** A coordinator uses an A2A client to delegate work to a remote A2A server. The remote agent can keep its prompts, tools, memory, and internal workflow private. The same agent can serve incoming tasks and act as a client of another agent. [Official introduction](https://github.com/a2aproject/A2A/blob/v1.0.1/docs/topics/what-is-a2a.md)
+
+This article uses the released [A2A specification v1.0.1](https://github.com/a2aproject/A2A/releases/tag/v1.0.1), checked on November 30, 2026. Its protocol version on the wire is `1.0`. The examples below illustrate protocol messages and application design; they are not a deployed service or a measured benchmark.
+
+## Where A2A belongs in an agent system
+
+A2A supports independent agents working across service boundaries. It defines discovery metadata, messages, tasks, artifacts, and operations for observing or canceling work. It does not choose a task graph, schedule workers, or decide whether a business goal has been met. Those decisions belong to the application coordinating the agents. The canonical model is defined in the [protocol source](https://github.com/a2aproject/A2A/blob/v1.0.1/specification/a2a.proto).
+
+Three related concepts have different jobs:
+
+<table>
+<thead>
+<tr><th scope="col">Concept</th><th scope="col">What the application uses it for</th><th scope="col">Example</th></tr>
+</thead>
+<tbody>
+<tr><td>A2A</td><td>Delegate work to an independently operated agent</td><td>Ask a research service to produce a sourced comparison</td></tr>
+<tr><td>MCP</td><td>Connect an agent to tools and resources</td><td>Let that research service query a document store</td></tr>
+<tr><td>Repository <code>SKILL.md</code></td><td>Give an agent reusable instructions and supporting files</td><td>Describe how to evaluate retrieval quality</td></tr>
+</tbody>
+</table>
+
+An A2A Agent Card also contains `skills`. These are advertised capabilities, described by `AgentSkill` metadata. They are not automatically installable `SKILL.md` packages. An A2A server can use MCP tools internally while following a repository skill. [A2A and MCP](https://github.com/a2aproject/A2A/blob/v1.0.1/docs/topics/a2a-and-mcp.md), [AgentSkill model](https://github.com/a2aproject/A2A/blob/v1.0.1/specification/a2a.proto)
+
+For a fixed workflow inside one process, ordinary function calls may be sufficient. A2A becomes useful when agent ownership, deployment, authentication, or implementation differs across boundaries.
+
+## Understand the objects before designing the workflow
+
+<table>
+<thead>
+<tr><th scope="col">Object</th><th scope="col">Meaning</th><th scope="col">What a coordinator should record</th></tr>
+</thead>
+<tbody>
+<tr><td><code>AgentCard</code></td><td>Agent description, interfaces, capabilities, security requirements, and advertised skills</td><td>Selected endpoint, binding, protocol version, and trusted identity</td></tr>
+<tr><td><code>Message</code></td><td>One communication turn, possibly associated with a task</td><td><code>messageId</code>, destination, and dispatch outcome</td></tr>
+<tr><td><code>Task</code></td><td>Server-owned work with a lifecycle</td><td>Remote <code>id</code>, <code>contextId</code>, state, and artifact references</td></tr>
+<tr><td><code>Part</code></td><td>Text, structured data, inline bytes, or a file URL</td><td>Content type, schema, and access rules</td></tr>
+<tr><td><code>Artifact</code></td><td>A task output</td><td>Task-scoped <code>artifactId</code>, content, provenance, and validation outcome</td></tr>
+</tbody>
+</table>
+
+These objects come from the [canonical data model](https://github.com/a2aproject/A2A/blob/v1.0.1/specification/a2a.proto). A message can ask a question or report progress; deliverable outputs should be task artifacts. Task history is not guaranteed to retain every message, so it should not serve as the coordinator's only audit log. [Specification, messages and artifacts](https://github.com/a2aproject/A2A/blob/v1.0.1/docs/specification.md#37-messages-and-artifacts)
+
+The IDs also have different scopes:
+
+- `messageId` identifies a message and is created by its sender.
+- `Task.id` identifies a remote task and is generated by the server for new work.
+- `contextId` groups interactions at the remote agent. It does not create shared memory across all agents.
+- `artifactId` is unique within a task.
+- A business `run_id` and `goal_revision`, used later in this article, are application fields.
+
+Store the remote task together with its endpoint and authenticated principal. A task ID alone is an insufficient address in a system with multiple remote services.
+
+## Discover an agent and negotiate an interface
+
+An Agent Card can be discovered at `/.well-known/agent-card.json`, supplied through configuration, or found through a curated registry. A2A describes discovery approaches; it does not standardize every registry's search API. [Agent discovery](https://github.com/a2aproject/A2A/blob/v1.0.1/docs/topics/agent-discovery.md)
+
+For a production coordinator, discovery should lead to a policy check:
+
+1. Resolve the card from a trusted location and verify the service identity.
+2. Match the advertised skill and input/output media types to the work.
+3. Select a `supportedInterfaces` entry with a compatible `protocolVersion` and `protocolBinding`.
+4. Check required capabilities, such as streaming or push notifications.
+5. Obtain the permitted credentials through the application's authentication flow.
+
+The 1.0 interface model includes `url`, `protocolBinding`, `protocolVersion`, and an optional `tenant`. Core bindings are `JSONRPC`, `GRPC`, and `HTTP+JSON`. If the selected interface specifies `tenant`, requests must include that opaque routing value. It does not establish tenant isolation or grant authorization by itself. [Interface definition](https://github.com/a2aproject/A2A/blob/v1.0.1/specification/a2a.proto)
+
+An attractive skill description is still a claim from the remote service. Capability matching should be followed by schema checks and evaluation with representative tasks.
+
+## Build a coordinator around a concrete task
+
+Suppose a user requests a comparison of three enterprise search vendors, with current primary sources and a recommendation within a stated budget. A coordinator could split the work as follows:
+
+```text
+User goal + acceptance criteria
+              |
+         Coordinator
+         /         \
+   Research A    Research B       parallel A2A tasks
+         \         /
+      Validate evidence           application code
+              |
+         Report agent             A2A task
+              |
+       Final acceptance gate      application code
+              |
+          User report
+```
+
+Research A might investigate capabilities while Research B checks deployment constraints and pricing sources. The report agent receives their validated artifacts. The coordinator owns dependencies, deadlines, concurrency limits, and the final acceptance gate.
+
+Common arrangements differ in scheduling, not in the basic A2A contract:
+
+<table>
+<thead>
+<tr><th scope="col">Arrangement</th><th scope="col">Application responsibility</th><th scope="col">A2A responsibility</th></tr>
+</thead>
+<tbody>
+<tr><td>Sequential chain</td><td>Start the next step after accepting the previous output</td><td>Transfer requests and artifacts</td></tr>
+<tr><td>Parallel fan-out and fan-in</td><td>Dispatch independent work and define the join condition</td><td>Expose each remote task and its updates</td></tr>
+<tr><td>Capability router</td><td>Select an allowed, suitable agent within budget</td><td>Advertise capabilities and interfaces</td></tr>
+<tr><td>Human intervention</td><td>Route a question or authorization request to the right person</td><td>Represent an interrupted task</td></tr>
+</tbody>
+</table>
+
+The coordinator can use a workflow engine or a persisted state machine. Connecting every agent to every other agent is not required. Start with one coordinator and two workers so task ownership remains inspectable.
+
+## Send a task using the 1.0 wire format
+
+The following request uses the `HTTP+JSON` binding. The hostname is illustrative. Authentication and an agreed business input schema must exist before sending it. `run_id`, `goal_revision`, and `operation_key` inside `data` are application-defined fields, not A2A requirements.
+
+```http
+POST /message:send HTTP/1.1
+Host: research.example.com
+A2A-Version: 1.0
+Content-Type: application/a2a+json
+Authorization: Bearer <access-token>
+
+{
+  "message": {
+    "messageId": "msg-research-a-001",
+    "role": "ROLE_USER",
+    "parts": [
+      {"text": "Compare the deployment options using primary sources."},
+      {
+        "data": {
+          "schema": "vendor-research-input.v1",
+          "run_id": "run-20261130-001",
+          "goal_revision": 1,
+          "operation_key": "run-20261130-001:research-a:1",
+          "vendors": ["Vendor A", "Vendor B", "Vendor C"],
+          "acceptance": ["Source URL for each claim", "Separate facts from estimates"],
+          "constraints": {"allowed_actions": ["read_public_sources"]}
+        }
+      }
+    ]
+  },
+  "configuration": {
+    "returnImmediately": true,
+    "acceptedOutputModes": ["application/json"]
+  }
+}
+```
+
+An accepted task may initially return:
+
+```json
+{
+  "task": {
+    "id": "task-research-a-742",
+    "contextId": "ctx-research-a-91",
+    "status": {"state": "TASK_STATE_WORKING"}
+  }
+}
+```
+
+The coordinator saves the returned IDs before waiting for progress. `SendMessage` can also return a direct `message` instead of a `task`; the response handler must inspect that alternative. An immediate message does not provide a durable task handle. [Send contract and JSON conventions](https://github.com/a2aproject/A2A/blob/v1.0.1/docs/specification.md), [request and response definitions](https://github.com/a2aproject/A2A/blob/v1.0.1/specification/a2a.proto)
+
+There are several version details worth checking before copying examples:
+
+- Use `A2A-Version: 1.0`, not the specification patch tag `1.0.1`. An absent version header is interpreted as `0.3` under the versioning rules.
+- Canonical 1.0 JSON uses camelCase fields and full enum names, such as `ROLE_USER` and `TASK_STATE_WORKING`. A coordinator sending to a server uses `ROLE_USER` even when the coordinator is itself an agent.
+- A text part is `{"text":"..."}`. Do not mix in an older `kind: "text"` example without checking its protocol version.
+- In the normative `SendMessageConfiguration`, `returnImmediately` defaults to `false`, which waits for a terminal or interrupted task state. Set it explicitly to `true` when using immediate task handles for parallel work.
+
+The v1.0.1 prose contains older examples and conflicting immediate-return descriptions. The request above follows the canonical proto and the specification's JSON/versioning rules. The [Python SDK v1.4.0](https://github.com/a2aproject/a2a-python/blob/v1.4.0/README.md) implements protocol 1.0; SDK and protocol version numbers are separate. Pin compatible dependencies before adapting a tutorial.
+
+## Preserve the goal outside conversation history
+
+Passing the entire conversation to every worker increases cost, exposes unnecessary data, and still leaves the original goal vulnerable to summarization. A2A's `contextId` does not solve that problem. The application should persist the authoritative goal separately and assemble a scoped handoff for each step.
+
+For the vendor example, the coordinator stores a goal revision and an acceptance contract. The research worker receives relevant vendors, constraints, evidence requirements, and authorized source access. The report worker receives validated findings and the same report acceptance criteria. Neither requires every prior conversation turn.
+
+One possible coordinator record is shown below. This is an application schema, not a new A2A object:
+
+```json
+{
+  "run_id": "run-20261130-001",
+  "goal_revision": 1,
+  "goal": "Deliver a sourced comparison and recommendation within the user's budget",
+  "acceptance": ["Compare all three vendors", "Cite current primary sources"],
+  "step_id": "research-a",
+  "agent_endpoint": "https://research.example.com",
+  "protocol_binding": "HTTP+JSON",
+  "protocol_version": "1.0",
+  "principal_ref": "credential-slot-research-readonly",
+  "message_id": "msg-research-a-001",
+  "operation_key": "run-20261130-001:research-a:1",
+  "remote_task_id": "task-research-a-742",
+  "remote_context_id": "ctx-research-a-91",
+  "dispatch_state": "acknowledged",
+  "attempt": 1,
+  "deadline_at": "2026-11-30T15:00:00Z"
+}
+```
+
+Persist a dispatch intent before the network request, then save the acknowledgement. Store credential references rather than secrets. Keep each remote context scoped to its service, principal, and business run.
+
+If the user changes the budget, the coordinator creates a new goal revision through the authorized user flow. Worker outputs cannot change it. A late artifact for revision 1 remains traceable, but it cannot silently satisfy revision 2. Validate its schema, source quality, scope, and revision before using it downstream. `TASK_STATE_COMPLETED` says the worker completed its task; the parent application still checks whether the result meets the user's criteria.
+
+Long-term memory follows the same boundary: retrieve only permitted, relevant preferences or facts, retain their provenance, and include them as scoped data. A2A does not automatically synchronize memory stores or enforce their access rules. Remote text, cards, and artifacts should remain untrusted input, rather than becoming new system instructions.
+
+## Handle task states and human intervention explicitly
+
+The following table shortens state names for readability. Actual 1.0 JSON uses the `TASK_STATE_` prefix. [Task lifecycle](https://github.com/a2aproject/A2A/blob/v1.0.1/docs/topics/life-of-a-task.md), [canonical states](https://github.com/a2aproject/A2A/blob/v1.0.1/specification/a2a.proto)
+
+<table>
+<thead>
+<tr><th scope="col">State</th><th scope="col">Coordinator behavior</th></tr>
+</thead>
+<tbody>
+<tr><td><code>SUBMITTED</code>, <code>WORKING</code></td><td>Keep tracking the task and enforce the deadline</td></tr>
+<tr><td><code>INPUT_REQUIRED</code></td><td>Obtain missing input and send a new message for the same task</td></tr>
+<tr><td><code>AUTH_REQUIRED</code></td><td>Follow an authorized credential or approval flow, usually out of band</td></tr>
+<tr><td><code>COMPLETED</code></td><td>Validate artifacts before accepting the step</td></tr>
+<tr><td><code>FAILED</code></td><td>Classify the failure and apply a bounded, safe recovery policy</td></tr>
+<tr><td><code>CANCELED</code></td><td>Record the result and reconcile any external side effects</td></tr>
+<tr><td><code>REJECTED</code></td><td>Record the refusal and reconsider routing or scope</td></tr>
+<tr><td><code>UNSPECIFIED</code></td><td>Treat the outcome as unknown, never as success</td></tr>
+</tbody>
+</table>
+
+If Research A asks which deployment region matters, the coordinator can let Research B continue while it asks the user. A continuation message supplies a new `messageId` and the existing task identifier:
+
+```json
+{
+  "message": {
+    "messageId": "msg-research-a-002",
+    "taskId": "task-research-a-742",
+    "contextId": "ctx-research-a-91",
+    "role": "ROLE_USER",
+    "parts": [{"text": "Use the EU deployment region."}]
+  },
+  "configuration": {"returnImmediately": true}
+}
+```
+
+When both IDs are supplied, the context must match the task. Terminal tasks cannot be restarted; a refinement requires a new task, which can share a context and reference previous work. `AUTH_REQUIRED` is different from a missing factual answer: do not place access tokens in chat content or automatically escalate a worker's permissions. Depending on the authorization flow, the server may continue after credentials are supplied without another user message. [Lifecycle and authorization rules](https://github.com/a2aproject/A2A/blob/v1.0.1/docs/specification.md)
+
+## Recover from timeouts, disconnections, and cancellation
+
+For observation, a coordinator can use `GetTask`, streaming, or optional push notifications. JSON-RPC and HTTP+JSON streaming use SSE; gRPC has its own server-streaming binding. Check the card before selecting an optional capability. [Streaming and asynchronous operation](https://github.com/a2aproject/A2A/blob/v1.0.1/docs/topics/streaming-and-async.md)
+
+A closed connection is not evidence of task completion. If the task ID is known, fetch the current task and resubscribe where supported. Do not assume missed stream messages will be replayed. An artifact event's `lastChunk` ends that artifact's chunk sequence, not necessarily the task. Webhooks need sender authentication, duplicate handling, and task reconciliation; callback URLs also need validation to avoid making the server contact arbitrary internal addresses.
+
+The harder failure occurs when the server accepts work but the response is lost before the client receives a task ID. A blind resend can create a duplicate task. A2A permits a server to deduplicate sends using `messageId`, but does not guarantee that every server does so. JSON-RPC request IDs correlate requests and responses; they do not guarantee business idempotency. [Idempotency rules](https://github.com/a2aproject/A2A/blob/v1.0.1/docs/specification.md#331-idempotency)
+
+Record the outcome as unknown and reconcile it through an agreed deduplication or lookup contract. Retain the stable message identity for retransmission of the same message, and enforce an application operation key at the system owning any side effect. A genuinely new attempt is a separate recorded decision. Do not claim exactly-once execution merely because an ID was supplied.
+
+Cancellation also needs coordination. Send `CancelTask` to each active child when canceling a business run, track which requests succeeded, and handle a worker completing concurrently. The protocol may report that a task cannot be canceled. Cancellation does not roll back an external purchase, publication, or deployment that already happened. Such actions need their own ledger and compensation policy. [Cancellation contract](https://github.com/a2aproject/A2A/blob/v1.0.1/docs/specification.md)
+
+## A practical implementation and test sequence
+
+Build the smallest observable workflow first:
+
+1. Wrap two workers as A2A servers and configure their trusted cards directly.
+2. Persist the goal, dependency graph, dispatch intent, and remote task mapping in the coordinator.
+3. Implement `SendMessage` and `GetTask`, including the direct-message response branch.
+4. Add explicit parallel dispatch, output validation, and deadline handling.
+5. Implement input and authorization interruptions before adding dynamic routing.
+6. Add streaming or push notifications when the latency or connection model requires them.
+
+Before calling that workflow recoverable, test the boundaries where responsibility changes:
+
+<table>
+<thead>
+<tr><th scope="col">Failure injection</th><th scope="col">Required evidence</th></tr>
+</thead>
+<tbody>
+<tr><td>Return a direct message instead of a task</td><td>No access to a nonexistent task ID</td></tr>
+<tr><td>Crash the coordinator after dispatch</td><td>Durable intent and reconciliation without blind redispatch</td></tr>
+<tr><td>Lose the response before learning the task ID</td><td>An unknown outcome and the agreed deduplication/lookup path</td></tr>
+<tr><td>Disconnect during artifact streaming</td><td>Reconciled task state without assuming replay</td></tr>
+<tr><td>Send duplicate events or webhook deliveries</td><td>No duplicate acceptance or downstream dispatch</td></tr>
+<tr><td>Request more input on one parallel branch</td><td>Other independent work continues; the reply reaches the correct task</td></tr>
+<tr><td>Require authorization</td><td>No token in conversation logs and no automatic permission escalation</td></tr>
+<tr><td>Change the goal while a worker runs</td><td>A stale artifact cannot complete the current revision</td></tr>
+<tr><td>Cancel while a worker completes</td><td>Child outcomes and external side effects remain accounted for</td></tr>
+<tr><td>Return malformed or unauthorized output</td><td>Validation blocks downstream use, with a recorded reason</td></tr>
+</tbody>
+</table>
+
+Useful operational metrics include queue time, per-step latency, retries, unresolved outcomes, cancellation failures, and artifact rejection rates. Log the business run, goal revision, step, endpoint identity, task ID, and message ID together. These measurements show which part of the workflow needs attention without depending on the model's narrative of what happened.
+
+The protocol gives independently deployed agents a common task interface. A useful multi-agent system emerges when the coordinator adds durable goals, bounded scheduling, explicit handoffs, and evidence that each accepted output satisfies the user's request.
+
+## Primary sources
+
+- [A2A v1.0.1 release](https://github.com/a2aproject/A2A/releases/tag/v1.0.1)
+- [Frozen protocol specification](https://github.com/a2aproject/A2A/blob/v1.0.1/docs/specification.md)
+- [Canonical protocol definitions](https://github.com/a2aproject/A2A/blob/v1.0.1/specification/a2a.proto)
+- [Agent discovery](https://github.com/a2aproject/A2A/blob/v1.0.1/docs/topics/agent-discovery.md), [task lifecycle](https://github.com/a2aproject/A2A/blob/v1.0.1/docs/topics/life-of-a-task.md), [streaming and asynchronous operation](https://github.com/a2aproject/A2A/blob/v1.0.1/docs/topics/streaming-and-async.md)
+- [A2A and MCP](https://github.com/a2aproject/A2A/blob/v1.0.1/docs/topics/a2a-and-mcp.md)
+- [Python SDK v1.4.0](https://github.com/a2aproject/a2a-python/blob/v1.4.0/README.md)
+
+</ArticleLanguage>
+
+<ArticleLanguage language="zh">
+
+一个 Agent 负责调研供应商，另一个 Agent 负责撰写报告。它们可能来自不同团队，使用不同框架，部署在不同服务里。要让它们协作，就需要约定：如何介绍能力，如何请求工作，如何追问缺失信息，以及如何交付结果。
+
+**A2A 是 Agent2Agent 的缩写，它定义了 Agent 之间的通信契约。** 主控通过 A2A 客户端向远程 A2A 服务端委派任务。远程 Agent 可以保留自己的提示词、工具、记忆和内部流程，不必暴露实现。同一个 Agent 也可以同时接收上游任务、向下游 Agent 发起请求。[官方介绍](https://github.com/a2aproject/A2A/blob/v1.0.1/docs/topics/what-is-a2a.md)
+
+本文以 2026 年 11 月 30 日核对的已发布 [A2A v1.0.1 规范](https://github.com/a2aproject/A2A/releases/tag/v1.0.1)为依据，对应通信版本为 `1.0`。文中的请求用于说明协议格式，编排记录用于说明应用设计；它们不代表已经部署的服务，也没有性能实测结论。
+
+## A2A 在 Agent 系统里负责什么
+
+A2A 适合连接独立运行的 Agent 服务。它规定发现信息、消息、任务、产物，以及查询进度、取消任务等操作。任务怎么拆，交给谁，能并发多少个，最终是否满足用户目标，需要由应用中的主控来决定。协议的标准数据模型见[官方 proto 源码](https://github.com/a2aproject/A2A/blob/v1.0.1/specification/a2a.proto)。
+
+先把三个常见概念放到各自的位置：
+
+<table>
+<thead>
+<tr><th scope="col">概念</th><th scope="col">在应用中的用途</th><th scope="col">例子</th></tr>
+</thead>
+<tbody>
+<tr><td>A2A</td><td>向独立运行的 Agent 委派工作</td><td>请调研服务交付一份带来源的比较结果</td></tr>
+<tr><td>MCP</td><td>为 Agent 连接工具和资源</td><td>让调研服务访问文档库、搜索接口</td></tr>
+<tr><td>仓库中的 <code>SKILL.md</code></td><td>提供可复用的执行指引和配套文件</td><td>规定如何评估 RAG 检索质量</td></tr>
+</tbody>
+</table>
+
+A2A 的 Agent Card 里也有 `skills`，但这里的 `AgentSkill` 是能力声明，描述这个 Agent 会做什么。它不会自动变成可以用 `npx skills add` 安装的 `SKILL.md` 包。一个服务完全可以对外通过 A2A 接任务，对内使用 MCP 工具，并按仓库里的 skill 执行工作。[A2A 与 MCP](https://github.com/a2aproject/A2A/blob/v1.0.1/docs/topics/a2a-and-mcp.md)、[AgentSkill 定义](https://github.com/a2aproject/A2A/blob/v1.0.1/specification/a2a.proto)
+
+如果所有步骤都在同一个进程里，调用关系固定，普通函数调用可能已经足够。当 Agent 的所属团队、部署、身份认证或技术实现开始分离时，A2A 才能减少服务之间重复约定接口的成本。
+
+## 先理解对象，再设计编排
+
+<table>
+<thead>
+<tr><th scope="col">对象</th><th scope="col">表达什么</th><th scope="col">主控需要记录什么</th></tr>
+</thead>
+<tbody>
+<tr><td><code>AgentCard</code></td><td>服务描述、接口、能力、安全要求和技能</td><td>选中的地址、绑定、协议版本，以及可信身份</td></tr>
+<tr><td><code>Message</code></td><td>一次通信，可以关联任务</td><td><code>messageId</code>、发送目的地和发送结果</td></tr>
+<tr><td><code>Task</code></td><td>由服务端管理生命周期的工作</td><td>远程 <code>id</code>、<code>contextId</code>、状态与产物引用</td></tr>
+<tr><td><code>Part</code></td><td>文本、结构化数据、内联字节或文件 URL</td><td>内容类型、数据结构和访问规则</td></tr>
+<tr><td><code>Artifact</code></td><td>任务的交付产物</td><td>任务内的 <code>artifactId</code>、内容、来源和校验结果</td></tr>
+</tbody>
+</table>
+
+这些对象来自[标准数据模型](https://github.com/a2aproject/A2A/blob/v1.0.1/specification/a2a.proto)。Message 可以询问信息或通知进度，正式交付结果应放在任务的 Artifact 中。协议不保证任务历史保留每一条消息，因此主控不能只依靠远程聊天记录做审计和恢复。[规范中的消息与产物约定](https://github.com/a2aproject/A2A/blob/v1.0.1/docs/specification.md#37-messages-and-artifacts)
+
+几个 ID 的范围也不同：
+
+- `messageId` 标识一条消息，由发送方生成。
+- `Task.id` 标识远程任务，新任务的 ID 由服务端生成。
+- `contextId` 将远程 Agent 上相关的交互归为一组，不会自动建立所有 Agent 共享的记忆。
+- `artifactId` 在一个任务内唯一。
+- 后文的业务 `run_id` 和 `goal_revision` 是应用自己定义的字段。
+
+落库时，把远程任务 ID 与服务地址、认证主体一起保存。面对多个远程服务时，单独一个 task ID 不足以定位业务工作。
+
+## 发现 Agent，并选择兼容接口
+
+Agent Card 通常可以从 `/.well-known/agent-card.json` 获取，也可以由配置直接提供，或者通过受控注册中心发现。A2A 描述发现方式，但没有统一所有注册中心的搜索 API。[Agent 发现机制](https://github.com/a2aproject/A2A/blob/v1.0.1/docs/topics/agent-discovery.md)
+
+生产环境中的主控可以按以下顺序处理：
+
+1. 从可信位置获取 Card，确认服务身份。
+2. 检查声明的技能、输入和输出媒体类型是否适合当前工作。
+3. 从 `supportedInterfaces` 中选择兼容的 `protocolVersion` 和 `protocolBinding`。
+4. 确认需要的能力，例如流式响应或推送通知。
+5. 通过应用的认证流程取得允许使用的凭证。
+
+1.0 的接口信息包括 `url`、`protocolBinding`、`protocolVersion`，以及可选的 `tenant`。核心绑定为 `JSONRPC`、`GRPC` 和 `HTTP+JSON`。如果选中的接口带有 `tenant`，后续请求必须携带该不透明路由值。这个字段本身不提供租户隔离，也不代表获得访问权限。[接口定义](https://github.com/a2aproject/A2A/blob/v1.0.1/specification/a2a.proto)
+
+Card 写着“擅长调研”，只是服务对自己能力的描述。是否适合你的业务，还需要检查输出结构，并用代表性任务评估。
+
+## 用一个任务说明多 Agent 编排
+
+假设用户要求：比较三家企业搜索供应商，引用当前的一手资料，并在指定预算内提出建议。主控可以这样组织工作：
+
+```text
+用户目标 + 验收条件
+         |
+       主控 Agent
+       /       \
+   调研 A      调研 B          并行 A2A 任务
+       \       /
+       证据校验                应用代码
+         |
+       报告 Agent              A2A 任务
+         |
+       最终验收                应用代码
+         |
+       用户报告
+```
+
+调研 A 检查产品能力，调研 B 检查部署约束和价格来源。报告 Agent 收到两边通过校验的产物后撰写报告。依赖关系、截止时间、并发限制，以及最终验收，都由主控负责。
+
+常见编排方式可以复用同一套 A2A 交互：
+
+<table>
+<thead>
+<tr><th scope="col">编排方式</th><th scope="col">应用层负责什么</th><th scope="col">A2A 提供什么</th></tr>
+</thead>
+<tbody>
+<tr><td>串行链路</td><td>上一步验收后启动下一步</td><td>请求与产物的传递</td></tr>
+<tr><td>并行分发与汇合</td><td>找出独立工作，定义汇合条件</td><td>各个远程任务及其更新</td></tr>
+<tr><td>按能力路由</td><td>在权限和预算内选择合适的 Agent</td><td>能力与接口声明</td></tr>
+<tr><td>人工介入</td><td>将问题或授权请求送达合适的人</td><td>表示需要介入的中断状态</td></tr>
+</tbody>
+</table>
+
+主控内部可以使用工作流引擎，也可以先实现一个持久化状态机。不必让所有 Agent 互相连接。先从一个主控、两个 Worker 开始，任务归属会更容易检查。
+
+## 按 1.0 格式发送一个任务
+
+下面使用 `HTTP+JSON` 绑定，域名仅用于举例。调用前需要配置真实服务、认证和双方约定的业务输入结构。`data` 中的 `run_id`、`goal_revision`、`operation_key` 是应用字段，不是 A2A 强制字段。
+
+```http
+POST /message:send HTTP/1.1
+Host: research.example.com
+A2A-Version: 1.0
+Content-Type: application/a2a+json
+Authorization: Bearer <access-token>
+
+{
+  "message": {
+    "messageId": "msg-research-a-001",
+    "role": "ROLE_USER",
+    "parts": [
+      {"text": "使用一手来源比较这些供应商的部署方案。"},
+      {
+        "data": {
+          "schema": "vendor-research-input.v1",
+          "run_id": "run-20261130-001",
+          "goal_revision": 1,
+          "operation_key": "run-20261130-001:research-a:1",
+          "vendors": ["Vendor A", "Vendor B", "Vendor C"],
+          "acceptance": ["每项结论附来源 URL", "区分事实与估算"],
+          "constraints": {"allowed_actions": ["read_public_sources"]}
+        }
+      }
+    ]
+  },
+  "configuration": {
+    "returnImmediately": true,
+    "acceptedOutputModes": ["application/json"]
+  }
+}
+```
+
+服务接受任务后，可能先返回：
+
+```json
+{
+  "task": {
+    "id": "task-research-a-742",
+    "contextId": "ctx-research-a-91",
+    "status": {"state": "TASK_STATE_WORKING"}
+  }
+}
+```
+
+主控保存返回的 ID，再跟踪后续进度。`SendMessage` 也可能直接返回 `message`，因此处理响应时必须区分 `task` 和 `message` 两个分支。直接回复消息时，不一定存在可以持久跟踪的任务句柄。[发送契约与 JSON 规则](https://github.com/a2aproject/A2A/blob/v1.0.1/docs/specification.md)、[请求与响应定义](https://github.com/a2aproject/A2A/blob/v1.0.1/specification/a2a.proto)
+
+复制示例前，要检查几个版本细节：
+
+- 请求头使用 `A2A-Version: 1.0`，不用规范的补丁标签 `1.0.1`。按版本规则，未提供版本头会被解释为 `0.3`。
+- 1.0 标准 JSON 使用 camelCase 字段和完整枚举名，例如 `ROLE_USER`、`TASK_STATE_WORKING`。即使主控本身是 Agent，向服务端发消息时仍然使用客户端角色 `ROLE_USER`。
+- 文本 Part 写成 `{"text":"..."}`。不要混入未经版本核对的旧版 `kind: "text"` 写法。
+- 标准 `SendMessageConfiguration` 中，`returnImmediately` 默认是 `false`，会等待任务进入终态或中断状态。如果要拿到任务句柄后继续并行分发，应显式设为 `true`。
+
+v1.0.1 规范正文仍有旧例和“立即返回”的冲突描述。上面的格式依据权威 proto，以及规范的 JSON、版本规则编写。[Python SDK v1.4.0](https://github.com/a2aproject/a2a-python/blob/v1.4.0/README.md)实现的是协议 1.0，SDK 版本号与协议版本号分开管理。改用教程里的代码之前，应固定兼容依赖。
+
+## 将目标保存在对话历史之外
+
+把完整聊天记录传给每个 Worker，会增加成本、暴露不必要的数据，也不能保证最初的目标不会在总结中丢失。A2A 的 `contextId` 不负责解决这个问题。应用应单独保存权威目标，再为每个步骤组装范围明确的交接内容。
+
+在供应商比较中，主控保存目标版本与验收契约。调研 Worker 收到相关供应商、约束、证据要求和允许访问的来源；报告 Worker 收到已验证的调研产物，以及报告验收条件。它们都不需要用户此前的每一轮聊天。
+
+主控可以保存下面这样的记录。它属于应用数据结构，不是新增的 A2A 对象：
+
+```json
+{
+  "run_id": "run-20261130-001",
+  "goal_revision": 1,
+  "goal": "在用户预算内交付有来源的比较和建议",
+  "acceptance": ["覆盖三家供应商", "引用当前一手资料"],
+  "step_id": "research-a",
+  "agent_endpoint": "https://research.example.com",
+  "protocol_binding": "HTTP+JSON",
+  "protocol_version": "1.0",
+  "principal_ref": "credential-slot-research-readonly",
+  "message_id": "msg-research-a-001",
+  "operation_key": "run-20261130-001:research-a:1",
+  "remote_task_id": "task-research-a-742",
+  "remote_context_id": "ctx-research-a-91",
+  "dispatch_state": "acknowledged",
+  "attempt": 1,
+  "deadline_at": "2026-11-30T15:00:00Z"
+}
+```
+
+发网络请求之前先持久化派发意图，收到响应后再补齐确认结果。保存凭证引用，不保存明文密钥。每个远程 context 都应限定在对应服务、认证主体和业务执行范围内。
+
+如果用户修改预算，由主控通过合法的用户输入流程创建新目标版本，Worker 的输出不能自行修改目标。版本 1 的迟到产物仍然可以追踪，但不能直接完成版本 2 的任务。进入下游之前，需要检查结构、来源质量、工作范围和目标版本。`TASK_STATE_COMPLETED` 表示 Worker 完成了自己的任务，父级应用仍然要判断结果是否满足用户验收条件。
+
+长期记忆也遵循这个边界：按权限检索相关偏好或事实，保留来源，只将当前步骤需要的内容放进交接数据。A2A 不会自动同步各个记忆库，也不会替记忆库执行访问控制。远程 Card、文本和产物都属于需要校验的输入，不应被直接提升为新的系统指令。
+
+## 明确处理任务状态与人工介入
+
+为了便于阅读，下表省略状态名的前缀。真实 1.0 JSON 中需要使用 `TASK_STATE_` 前缀。[任务生命周期](https://github.com/a2aproject/A2A/blob/v1.0.1/docs/topics/life-of-a-task.md)、[标准状态定义](https://github.com/a2aproject/A2A/blob/v1.0.1/specification/a2a.proto)
+
+<table>
+<thead>
+<tr><th scope="col">状态</th><th scope="col">主控应如何处理</th></tr>
+</thead>
+<tbody>
+<tr><td><code>SUBMITTED</code>、<code>WORKING</code></td><td>持续跟踪任务，并执行截止时间策略</td></tr>
+<tr><td><code>INPUT_REQUIRED</code></td><td>获取缺失信息，再发消息关联同一个任务</td></tr>
+<tr><td><code>AUTH_REQUIRED</code></td><td>走允许的凭证或授权流程，通常在对话之外完成</td></tr>
+<tr><td><code>COMPLETED</code></td><td>校验产物后再接受这个步骤</td></tr>
+<tr><td><code>FAILED</code></td><td>区分失败原因，执行有次数和安全边界的恢复策略</td></tr>
+<tr><td><code>CANCELED</code></td><td>记录结果，并核对已经发生的外部副作用</td></tr>
+<tr><td><code>REJECTED</code></td><td>保存拒绝原因，重新考虑路由或任务范围</td></tr>
+<tr><td><code>UNSPECIFIED</code></td><td>按未知结果处理，不能当作成功</td></tr>
+</tbody>
+</table>
+
+例如调研 A 询问“需要考虑哪个部署区域”，主控可以继续运行独立的调研 B，同时向用户提问。继续任务时使用新的 `messageId`，并关联已有任务：
+
+```json
+{
+  "message": {
+    "messageId": "msg-research-a-002",
+    "taskId": "task-research-a-742",
+    "contextId": "ctx-research-a-91",
+    "role": "ROLE_USER",
+    "parts": [{"text": "按欧盟部署区域比较。"}]
+  },
+  "configuration": {"returnImmediately": true}
+}
+```
+
+同时提供两个 ID 时，context 必须与任务匹配。进入终态的任务不能重新启动；如果要修改已完成工作，应创建新任务，可以沿用 context 并引用之前的工作。`AUTH_REQUIRED` 则需要单独处理：不要把访问令牌写进聊天内容，也不要自动提高 Worker 权限。根据授权流程，服务端可能在取得凭证后继续执行，并不一定需要再发送一条用户消息。[生命周期与授权规则](https://github.com/a2aproject/A2A/blob/v1.0.1/docs/specification.md)
+
+## 处理超时、断线与取消
+
+主控可以通过 `GetTask`、流式响应或可选的推送通知观察进度。JSON-RPC 和 HTTP+JSON 的流式传输使用 SSE，gRPC 使用自己的服务端流式绑定。选择可选能力前，要检查 Card 的声明。[流式与异步机制](https://github.com/a2aproject/A2A/blob/v1.0.1/docs/topics/streaming-and-async.md)
+
+连接关闭不代表任务完成。已知 task ID 时，先查询当前状态，再在服务支持的情况下重新订阅。不要假设断线期间的所有消息都会重放。产物事件的 `lastChunk` 表示该产物的分块结束，也不代表整个任务已经完成。Webhook 需要验证发送方、处理重复投递并核对任务状态；回调地址也需要限制，避免服务端被诱导访问任意内部地址。
+
+更难的情况是：服务端已经接受工作，客户端却在收到 task ID 之前超时。直接重发可能创建两个任务。A2A 允许服务端利用 `messageId` 去重，但没有保证所有服务端都这样做。JSON-RPC 请求 ID 只用于关联请求与响应，也不能保证业务幂等。[幂等规则](https://github.com/a2aproject/A2A/blob/v1.0.1/docs/specification.md#331-idempotency)
+
+此时应记录“结果未知”，再按双方约定的去重或查询契约核对。同一条消息的重传保留稳定消息身份；真正的新尝试则是另一项需要记录的决定。涉及副作用时，还应在实际拥有该操作的系统中执行业务操作键。仅仅提供一个 ID，不能据此宣称任务只执行一次。
+
+取消业务流程也需要编排。主控对仍在运行的子任务逐个发送 `CancelTask`，记录哪些取消成功，并处理 Worker 同时完成的竞争情况。协议可能返回任务无法取消。已经发生的购买、发布或部署，不会因任务取消自动回滚，需要独立的操作账本和补偿策略。[取消契约](https://github.com/a2aproject/A2A/blob/v1.0.1/docs/specification.md)
+
+## 实施顺序与验证场景
+
+先完成一条能观察、能恢复的最小链路：
+
+1. 将两个 Worker 包装为 A2A 服务端，直接配置可信 Card。
+2. 主控持久化目标、依赖图、派发意图，以及远程任务映射。
+3. 接通 `SendMessage` 和 `GetTask`，处理直接返回 Message 的分支。
+4. 加入明确的并行派发、产物校验和截止时间处理。
+5. 实现补充输入和授权中断，再扩展动态路由。
+6. 根据延迟和连接要求添加流式响应或推送通知。
+
+声称工作流可恢复之前，可以在责任交接处注入故障，检查以下证据：
+
+<table>
+<thead>
+<tr><th scope="col">故障场景</th><th scope="col">应看到的结果</th></tr>
+</thead>
+<tbody>
+<tr><td>服务直接返回 Message，没有 Task</td><td>不访问不存在的 task ID</td></tr>
+<tr><td>主控派发后崩溃</td><td>能找到持久化意图，核对结果后再决定是否重派</td></tr>
+<tr><td>获得 task ID 前丢失响应</td><td>记录未知结果，进入约定的去重或查询路径</td></tr>
+<tr><td>产物流式传输中断线</td><td>核对当前任务状态，不依赖不存在的重放保证</td></tr>
+<tr><td>事件或 Webhook 重复投递</td><td>不重复验收，也不重复派发下游任务</td></tr>
+<tr><td>并行分支之一需要补充输入</td><td>独立工作继续，回答关联正确任务</td></tr>
+<tr><td>任务需要授权</td><td>对话日志没有令牌，也没有自动提权</td></tr>
+<tr><td>Worker 执行中用户修改目标</td><td>旧产物不能完成当前目标版本</td></tr>
+<tr><td>取消和完成同时发生</td><td>子任务结果与外部副作用都有记录</td></tr>
+<tr><td>返回结构错误或越权产物</td><td>阻止下游使用，并记录原因</td></tr>
+</tbody>
+</table>
+
+运行时可以记录排队时间、步骤延迟、重试次数、未知结果数、取消失败数和产物拒收率。将业务执行 ID、目标版本、步骤、服务身份、task ID 和 message ID 放在同一条关联链路中，才能从实际记录判断流程卡在哪里，而不依赖模型事后描述自己做过什么。
+
+A2A 为独立部署的 Agent 提供共同的任务接口。主控在这个接口之上保存目标、限制调度、明确交接，并逐步验证产物，才能形成可靠的多 Agent 工作流。
+
+## 一手资料
+
+- [A2A v1.0.1 发布记录](https://github.com/a2aproject/A2A/releases/tag/v1.0.1)
+- [固定版本的协议规范](https://github.com/a2aproject/A2A/blob/v1.0.1/docs/specification.md)
+- [标准协议定义](https://github.com/a2aproject/A2A/blob/v1.0.1/specification/a2a.proto)
+- [Agent 发现](https://github.com/a2aproject/A2A/blob/v1.0.1/docs/topics/agent-discovery.md)、[任务生命周期](https://github.com/a2aproject/A2A/blob/v1.0.1/docs/topics/life-of-a-task.md)、[流式与异步机制](https://github.com/a2aproject/A2A/blob/v1.0.1/docs/topics/streaming-and-async.md)
+- [A2A 与 MCP](https://github.com/a2aproject/A2A/blob/v1.0.1/docs/topics/a2a-and-mcp.md)
+- [Python SDK v1.4.0](https://github.com/a2aproject/a2a-python/blob/v1.4.0/README.md)
+
+</ArticleLanguage>

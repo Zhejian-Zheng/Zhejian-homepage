@@ -57,7 +57,7 @@ The two fonts are bundled in `app/fonts` and loaded with `next/font/local`, so
 development and builds do not download them from Google. Font sources and licenses
 are recorded in `app/fonts/README.md`.
 
-The blog index renders all 27 notes with track anchors and live counts. Article pages
+The blog index renders every note with track anchors and live counts. Article pages
 expose reading time, a generated table of contents, and a language switch that stays on
 the current article. The Home hero fills the first screen and its featured project card
 carries the one moving trace; everything else responds to hover only.

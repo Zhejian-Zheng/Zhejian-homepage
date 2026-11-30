@@ -3,6 +3,23 @@ import type { BlogCategoryKey } from "./categories";
 export type PostInfo = { slug: string; title: string; summary: string; publishedAt: string; tags: string[]; category: BlogCategoryKey; zh: { title: string; summary: string } };
 export const postInfo: PostInfo[] = [
   {
+    "slug": "a2a-protocol-multi-agent-orchestration",
+    "title": "A2A for Multi-Agent Orchestration: Tasks, Handoffs, and Recovery",
+    "summary": "How A2A connects independent agents, and how to build discovery, parallel delegation, goal tracking, human input, and recovery around its task protocol.",
+    "publishedAt": "2026-11-30",
+    "tags": [
+      "AI Agent",
+      "A2A",
+      "Workflow",
+      "Security"
+    ],
+    "category": "agents",
+    "zh": {
+      "title": "A2A 协议与多 Agent 编排：任务委派、目标传递与故障恢复",
+      "summary": "从 A2A 官方规范出发，解释 Agent 发现、并行派发、任务状态、上下文传递、人工介入与故障恢复，以及编排层需要自行实现的部分。"
+    }
+  },
+  {
     "slug": "engineering-recovery-evidence-notes",
     "title": "Engineering notes: recovery is a product feature",
     "summary": "Three design lessons on recovery, drawn from agent runtimes, GUI automation, and this portfolio rebuild.",
