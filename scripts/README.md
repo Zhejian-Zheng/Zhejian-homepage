@@ -16,12 +16,46 @@ intact; en and em dashes are removed; English avoids LLM stock phrasing; Chinese
 native engineering Chinese rather than a literal translation. Do not add facts, numbers,
 quotes or sources during a copy edit.
 
+## Agent Skills
+
+`/skills` is the bilingual Agent Skills collection, linked from the shared navigation
+and the homepage. It uses the existing site palette, fonts, backdrop and page shell.
+The **AI Agent Engineering** section includes the eight authored skills under the
+root `skills/` directory. Home and skill source pages link directly to
+`/skills#ai-agent-engineering`. The section identifies the material as research-based
+writing for this project, with sources retained in each skill's references.
+
+Add entries to `app/skills/data.ts`, following the `AgentSkill` type:
+`slug`, bilingual (`en`/`zh`) `name`, `summary`, `useCase` and `usage`, a real
+`sourceUrl`, and a verified `installCommand`. Each entry renders a card with its
+usage example, source link and copyable terminal command. Clipboard failures offer
+manual copying. Do not list third-party installed skills as the owner's work or add
+commands for unpublished repositories. Current entries use local source pages at
+`/skills/[slug]` and `npx skills add . --skill <slug>`, run from the local repository
+root. The source pages read SKILL.md, references, JSON assets and UI metadata from
+the authored files; the deployment trace includes these files. Unknown slugs return
+404. Use remote install commands only after publishing and verifying those files.
+
+The collection uses a compact three/two/one-column grid. Each card has its own
+copyable command footer; its main button opens a native dialog with a card-origin
+zoom animation, full use case, usage example and source link. Escape, the close
+button and the backdrop close it and return focus to the card. Reduced motion skips
+the zoom. `SkillInstall` keeps its full layout on source/detail pages and uses the
+compact variant only in the grid.
+
+Run the browser check below to verify the homepage link, active desktop/mobile
+navigation, both languages, canonical URLs, the complete collection, all source
+pages, clipboard success/failure, dialog keyboard/focus/close behavior and responsive layouts.
+
 ## Front end
 
 The whole site uses IBM Plex Sans for text and JetBrains Mono for navigation, metadata,
 code and labels. The shared palette is deep blue-black, cool grey and one signal cyan;
 there is no warm beige or violet. Blog pages add the `INDEX.SYS` console and a slower
 reading layout; Home, About and Contact use the same header, grid, surfaces and type.
+The two fonts are bundled in `app/fonts` and loaded with `next/font/local`, so
+development and builds do not download them from Google. Font sources and licenses
+are recorded in `app/fonts/README.md`.
 
 The blog index renders all 27 notes with track anchors and live counts. Article pages
 expose reading time, a generated table of contents, and a language switch that stays on

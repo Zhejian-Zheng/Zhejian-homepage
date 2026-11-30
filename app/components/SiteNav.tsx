@@ -6,7 +6,7 @@ import { LanguageToggle, useLanguage } from "./language";
 
 import { usePathname } from "next/navigation";
 
-type NavKey = "home" | "about" | "blog" | "contact";
+type NavKey = "home" | "about" | "blog" | "skills" | "contact";
 
 const navCopy = {
 	en: {
@@ -14,6 +14,7 @@ const navCopy = {
 		shortBrand: "Zhejian",
 		about: "About",
 		blog: "Blog",
+		skills: "Agent Skills",
 		contact: "Contact",
 		openMenu: "Open navigation",
 		closeMenu: "Close navigation"
@@ -23,6 +24,7 @@ const navCopy = {
 		shortBrand: "郑哲坚",
 		about: "关于",
 		blog: "博客",
+		skills: "Agent Skills",
 		contact: "联系",
 		openMenu: "打开导航",
 		closeMenu: "关闭导航"
@@ -32,12 +34,13 @@ const navCopy = {
 const navItems: Array<{ key: Exclude<NavKey, "home">; href: string }> = [
 	{ key: "about", href: "/about" },
 	{ key: "blog", href: "/blog" },
+	{ key: "skills", href: "/skills" },
 	{ key: "contact", href: "/contact" }
 ];
 
 export default function SiteNav() {
 	const pathname = usePathname();
- const active: NavKey = pathname.startsWith("/blog") ? "blog" : pathname === "/about" ? "about" : pathname === "/contact" ? "contact" : "home";
+ const active: NavKey = pathname.startsWith("/blog") ? "blog" : (pathname === "/skills" || pathname.startsWith("/skills/")) ? "skills" : pathname === "/about" ? "about" : pathname === "/contact" ? "contact" : "home";
  const isBlog = pathname.startsWith("/blog");
  const { language } = useLanguage();
 	const copy = navCopy[language];

@@ -24,6 +24,10 @@ const homeCopy = {
 		work: "Explore my work", notes: "Read the notebook", location: "Between Sydney & Ningbo",
 		selected: "A few things I’ve built.", selectedIntro: "From an idea to a working system. The decisions, boundaries, and details along the way.",
 		allWork: "Explore the archive", caseStudy: "Read the engineering notes",
+		skillsIntro: "The workflows I design for coding agents, with instructions you can read and install from your terminal.",
+		skillsLink: "Explore Agent Skills", skillsTitle: "AI Agent Engineering",
+		skillsBody: "Architecture, RAG, context, memory, tools, orchestration, evaluation and training, with source files and installation instructions.",
+		skillsStatus: "Reusable agent workflows",
 		latest: "From the notebook.", latestIntro: "Things learned in the code, written down while they’re still fresh.", allNotes: "All notes",
 		about: "Beyond the terminal.", aboutBody: "From Ningbo to Sydney, a computer science education at UNSW and a habit of asking how things work. I care as much about making systems understandable as making them run.",
 		aboutLink: "A little more about me", contact: "Have something in mind?", contactLink: "Let’s work through it.",
@@ -37,6 +41,10 @@ const homeCopy = {
 		work: "看看我的作品", notes: "翻阅工程笔记", location: "在悉尼与宁波之间",
 		selected: "把想法，做成作品。", selectedIntro: "从一个念头到可以运行的系统，记录过程中的决策、边界与细节。",
 		allWork: "浏览项目档案", caseStudy: "阅读工程记录",
+		skillsIntro: "我为编程 Agent 设计的工作流程，可以阅读源码，也可以从终端安装。",
+		skillsLink: "浏览 Agent Skills", skillsTitle: "AI Agent Engineering",
+		skillsBody: "覆盖架构、RAG、上下文、记忆、工具、编排、评估和训练，附完整源文件与安装说明。",
+		skillsStatus: "可复用的 Agent 工作流程",
 		latest: "写在实践之后。", latestIntro: "从源码里学到的东西，趁记忆还新鲜，把它们记录下来。", allNotes: "全部笔记",
 		about: "屏幕之外的我。", aboutBody: "从宁波到悉尼，在 UNSW 学习计算机科学，也一直保留着追问事物如何工作的习惯。我关心系统能否运行，也关心人能否理解它。",
 		aboutLink: "多了解我一点", contact: "有个想法，想一起聊聊？", contactLink: "一起把它想清楚。",
@@ -95,6 +103,14 @@ export default function HomeClient({ selectedBuilds, latestNotes }: { selectedBu
 					<section id="selected-builds" className="work-section">
 						<div className="section-heading"><div><h2>{copy.selected}</h2><p>{copy.selectedIntro}</p></div><Link href="/blog" className="text-link">{copy.allWork}<Arrow /></Link></div>
 						<div className="project-grid">{selectedBuilds.map((post, index) => <ProjectCard post={post} featured={index === 0} key={post.slug} />)}</div>
+					</section>
+
+					<section id="agent-skills" className="home-skills-section" aria-labelledby="home-skills-title">
+						<div className="section-heading"><div><h2 id="home-skills-title">Agent Skills</h2><p>{copy.skillsIntro}</p></div><Link href="/skills" className="text-link">{copy.skillsLink}<Arrow /></Link></div>
+						<Link href="/skills#ai-agent-engineering" className="field-panel field-record-link skills-teaser group">
+							<div><p className="field-meta">{copy.skillsStatus}</p><h3>{copy.skillsTitle}</h3><p>{copy.skillsBody}</p></div>
+							<div className="skills-teaser__file"><span className="field-meta">SKILL.md</span><span className="field-arrow" aria-hidden="true">↗</span></div>
+						</Link>
 					</section>
 
 					<section id="latest-notes" className="notes-section">

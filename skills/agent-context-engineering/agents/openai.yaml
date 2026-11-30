@@ -1,0 +1,4 @@
+interface:
+  display_name: "上下文与目标保持"
+  short_description: "持久保存目标和约束，设计上下文预算、压缩校验与中断恢复机制"
+  default_prompt: "使用 $agent-context-engineering，诊断长任务目标漂移并设计持久状态与恢复测试。"

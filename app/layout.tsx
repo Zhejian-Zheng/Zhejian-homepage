@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { GeistSans } from "geist/font/sans";
-import { IBM_Plex_Sans, JetBrains_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import { LanguageProvider } from "./components/language";
 import PageTransition from "./components/PageTransition";
 import SiteNav from "./components/SiteNav";
@@ -8,17 +8,19 @@ import DigitalBackdrop from "./components/DigitalBackdrop";
 import { getLanguage, siteUrl } from "./site";
 import "./globals.css";
 
-const plex = IBM_Plex_Sans({
-	subsets: ["latin"],
+const plex = localFont({
+	src: "./fonts/IBM_Plex_Sans-latin.woff2",
 	variable: "--font-plex",
-	weight: ["400", "500", "600"],
+	weight: "400 600",
+	style: "normal",
 	display: "swap"
 });
 
-const jetbrains = JetBrains_Mono({
-	subsets: ["latin"],
+const jetbrains = localFont({
+	src: "./fonts/JetBrains_Mono-latin.woff2",
 	variable: "--font-jetbrains",
-	weight: ["400", "500"],
+	weight: "400 500",
+	style: "normal",
 	display: "swap"
 });
 

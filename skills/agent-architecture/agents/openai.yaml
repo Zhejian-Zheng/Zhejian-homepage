@@ -1,0 +1,4 @@
+interface:
+  display_name: "Agent 架构选型"
+  short_description: "根据真实任务选择模型调用、工作流和自治循环，输出可验证架构"
+  default_prompt: "使用 $agent-architecture，读取现有实现并为我的任务选择最小可行 Agent 架构。"

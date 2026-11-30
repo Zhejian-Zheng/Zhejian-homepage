@@ -1,0 +1,17 @@
+{
+  "candidates": [
+    {
+      "subject": "current_user",
+      "predicate": "technical_example_language",
+      "value": "Python",
+      "kind": "semantic_preference",
+      "scope": {"type": "user_preference"},
+      "valid_time": {"from": null, "until": null},
+      "source_message_ids": ["msg-042"],
+      "support_quote": "以后技术解释请先给 Python 例子。",
+      "certainty": "explicit",
+      "sensitivity": "ordinary",
+      "proposed_action": "add"
+    }
+  ]
+}

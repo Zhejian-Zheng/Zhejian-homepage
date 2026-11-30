@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "task_id": "comparison-001",
+  "tenant_id": "demo-tenant",
+  "user_id": "demo-user",
+  "revision": 2,
+  "original_goal": {"text": "比较三家产品，结论附来源", "source_message_id": "msg-001"},
+  "current_goal": "比较 A、B 两家产品，结论附来源",
+  "goal_changes": [{"revision": 2, "source_message_id": "msg-019", "change": "用户取消 C 产品"}],
+  "constraints": [{"id": "c-citations", "text": "事实结论附可回查来源", "source_message_id": "msg-001", "status": "active"}],
+  "success_criteria": [{"id": "s-report", "description": "A、B 的对比报告已生成且引用核验通过", "evidence_refs": []}],
+  "plan": [
+    {"id": "read-a", "depends_on": [], "status": "done", "evidence_refs": ["artifact://a-sources-v1"]},
+    {"id": "read-b", "depends_on": [], "status": "doing", "evidence_refs": []},
+    {"id": "write", "depends_on": ["read-a", "read-b"], "status": "todo", "evidence_refs": []}
+  ],
+  "pending_effects": [],
+  "blockers": [],
+  "next_step": "核对 B 产品资料",
+  "budget": {"remaining_tool_calls": 12},
+  "status": "running"
+}

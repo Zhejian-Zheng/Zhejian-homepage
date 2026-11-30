@@ -1,0 +1,4 @@
+interface:
+  display_name: "Agent 评估"
+  short_description: "用任务工件、轨迹、评分器和多次试验，证明改动的实际收益"
+  default_prompt: "使用 $agent-evaluation，建立业务评估集、失败归因和可复制的验收命令。"

@@ -1,8 +1,11 @@
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
+from pathlib import Path
 import json
 import os
 
 BASE_URL = os.environ.get("SITE_TEST_URL", "http://127.0.0.1:3000").rstrip("/")
+SKILL_ROOT: Path = Path(__file__).resolve().parents[1] / "skills"
+SKILL_SLUGS: list[str] = sorted(path.parent.name for path in SKILL_ROOT.glob("*/SKILL.md"))
 
 def check() -> None:
  with sync_playwright() as p:
@@ -13,7 +16,7 @@ def check() -> None:
   page.on('pageerror', lambda error: errors.append(str(error)))
   results=[]
   for lang in ['en','zh']:
-   for path in ['/','/about','/blog','/contact','/blog/sidecar-gui-agent-harness']:
+   for path in ['/','/about','/blog','/skills','/contact','/blog/sidecar-gui-agent-harness']:
     response=page.goto(BASE_URL+path+'?lang='+lang,wait_until='networkidle')
     assert response and response.status==200,(path,response.status if response else None)
     assert page.locator('main').count()==1,path
@@ -24,6 +27,17 @@ def check() -> None:
     if path == '/blog':
      assert page.locator('a[href^="/blog/"]').count()==27,'blog should expose all 27 notes'
      assert page.locator('.index-console').is_visible()
+    if path == '/skills':
+     assert page.get_by_role('heading',name='Agent Skills',exact=True).is_visible()
+     assert page.locator('nav.fixed a[href="/skills"][aria-current="page"]').count()==2
+     assert len(SKILL_SLUGS) >= 8,'the authored skills must be present'
+     assert sorted(page.locator('.skill-card__slug').all_text_contents())==SKILL_SLUGS
+     assert page.locator('.skills-empty').count()==0
+     assert page.locator('.skill-install button').count()==len(SKILL_SLUGS)
+     section=page.get_by_role('region',name='AI Agent Engineering',exact=True)
+     assert section.locator('.skill-card').count()==len(SKILL_SLUGS)
+     assert 'Hello Agents' in section.locator('.skills-section-intro').inner_text()
+     assert page.locator('.skills-actions a[href="#ai-agent-engineering"]').count()==1
     if '/blog/sidecar' in path:
      assert page.locator('.article-language').count()==1
      assert page.locator('.article-meta-row .lang-switch').is_visible()
@@ -33,9 +47,65 @@ def check() -> None:
      assert ('Observe again before acting' in body)==(lang=='en')
      html=response.text()
      assert ('Observe again before acting' in html)==(lang=='en'), 'Inactive text leaked into RSC/HTML'
-    if path in ['/','/about','/blog']:
+    if path in ['/','/about','/blog','/skills']:
      page.screenshot(path=f'/tmp/site-{path.strip("/") or "home"}-{lang}.png',full_page=True)
     results.append([path,lang,'passed'])
+  for slug in SKILL_SLUGS:
+   for lang in ['en','zh']:
+    response=page.goto(BASE_URL+'/skills/'+slug+'?lang='+lang,wait_until='networkidle')
+    assert response and response.status==200,(slug,lang)
+    assert page.locator('nav.fixed a[href="/skills"][aria-current="page"]').count()==2
+    assert page.locator('.skill-source-header a[href="/skills#ai-agent-engineering"]').count()==1
+    assert page.locator('.skill-source-file').first.locator('code').text_content()==(SKILL_ROOT/slug/'SKILL.md').read_text()
+    expected_files=['SKILL.md']+sorted(str(path.relative_to(SKILL_ROOT/slug)) for folder in ['references','assets','agents'] for path in (SKILL_ROOT/slug/folder).glob('*') if path.suffix in ['.md','.json','.yaml'])
+    assert sorted(page.locator('.skill-source-file summary').all_text_contents())==sorted(expected_files)
+    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'),(slug,lang)
+  assert page.request.get(BASE_URL+'/skills/does-not-exist').status==404
+  page.goto(BASE_URL+'/skills?lang=en',wait_until='networkidle')
+  context.grant_permissions(['clipboard-read','clipboard-write'],origin=BASE_URL)
+  page.locator('.skill-install button').first.click()
+  expect(page.locator('.skill-install__status').first).to_have_text('Copied')
+  assert page.evaluate('navigator.clipboard.readText()')=='npx skills add . --skill '+SKILL_SLUGS[0]
+  expect(page.get_by_role('dialog')).not_to_be_visible()
+  trigger=page.locator('.skill-card__open').first
+  trigger.focus()
+  page.keyboard.press('Enter')
+  detail=page.get_by_role('dialog')
+  expect(detail).to_be_visible()
+  assert detail.locator('a').get_attribute('href')=='/skills/'+SKILL_SLUGS[0]
+  assert page.evaluate('document.body.style.overflow')=='hidden'
+  page.keyboard.press('Shift+Tab')
+  expect(detail.locator('a')).to_be_focused()
+  page.keyboard.press('Tab')
+  expect(detail.get_by_role('button',name='Close details')).to_be_focused()
+  for _ in range(6):
+   page.keyboard.press('Tab')
+   assert page.evaluate('document.activeElement.closest("dialog") !== null')
+  detail.locator('.skill-install button').click()
+  expect(detail.locator('.skill-install__status')).to_have_text('Copied')
+  page.keyboard.press('Escape')
+  expect(detail).not_to_be_visible()
+  expect(trigger).to_be_focused()
+  assert page.evaluate('document.body.style.overflow')!='hidden'
+  page.locator('.skill-card__open').nth(1).click()
+  expect(detail).to_be_visible()
+  detail.get_by_role('button',name='Close details').click()
+  expect(detail).not_to_be_visible()
+  trigger.click()
+  expect(detail).to_be_visible()
+  page.mouse.click(2,2)
+  expect(detail).not_to_be_visible()
+  page.emulate_media(reduced_motion='reduce')
+  trigger.click()
+  expect(detail).to_be_visible()
+  assert detail.evaluate('(element)=>element.getAnimations().length')==0
+  page.keyboard.press('Escape')
+  expect(detail).not_to_be_visible()
+  page.emulate_media(reduced_motion='no-preference')
+  page.goto(BASE_URL+'/skills?lang=zh',wait_until='networkidle')
+  page.evaluate("Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText: async () => {throw new Error('test clipboard failure')}}})")
+  page.locator('.skill-install button').first.click()
+  expect(page.locator('.skill-install__status').first).to_have_text('复制失败，请选中上方命令手动复制。')
   page.goto(BASE_URL+'/?lang=en',wait_until='networkidle')
   page.keyboard.press('Tab')
   assert page.evaluate('document.activeElement.className')=='skip-link'
@@ -63,9 +133,18 @@ def check() -> None:
   page.locator('.article-meta-row .lang-switch button').filter(has_text='EN').click()
   page.wait_for_url('**/blog/sidecar-gui-agent-harness?lang=en')
   assert 'Observe again before acting' in page.locator('.article-language').inner_text()
+  page.goto(BASE_URL+'/?lang=en',wait_until='networkidle')
+  page.locator('#agent-skills').get_by_role('link',name='Explore Agent Skills').click()
+  page.wait_for_url('**/skills')
+  page.wait_for_function('document.activeElement.id === "main-content"')
+  page.get_by_role('button',name='Switch language to 中文').click()
+  page.wait_for_url('**/skills?lang=zh')
+  assert page.locator('html').get_attribute('lang')=='zh-CN'
+  assert page.locator('.skills-guide h2').inner_text()=='从页面到你的终端'
+  assert page.locator('link[rel="canonical"]').get_attribute('href')=='https://zhejian-homepage.vercel.app/skills?lang=zh'
   for width,height in [(1024,768),(768,1024),(390,844),(320,844)]:
    page.set_viewport_size({'width':width,'height':height})
-   for path in ['/','/about','/blog','/contact','/blog/sidecar-gui-agent-harness']:
+   for path in ['/','/about','/blog','/skills','/skills/agent-context-engineering','/contact','/blog/sidecar-gui-agent-harness']:
     page.goto(BASE_URL+path+'?lang=zh',wait_until='networkidle')
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'),(path,width)
     if width==390 and path=='/blog':
@@ -81,6 +160,11 @@ def check() -> None:
   page.keyboard.press('Escape')
   assert not page.locator('#mobile-navigation').is_visible()
   assert page.evaluate('document.activeElement.id')=='menu-toggle'
+  page.get_by_role('button',name='打开导航').click()
+  page.locator('#mobile-navigation').get_by_role('link',name='Agent Skills',exact=True).click()
+  page.wait_for_url('**/skills')
+  assert not page.locator('#mobile-navigation').is_visible()
+  assert page.locator('nav.fixed a[href="/skills"][aria-current="page"]').count()==2
   assert not errors,errors
   print(json.dumps({'pages':results,'keyboard':'passed','route_focus':'passed','locale_switch':'passed','article_language_switch':'passed','mobile':'1024/768/390/320 passed','reduced_motion':'passed','errors':errors},ensure_ascii=False))
   browser.close()

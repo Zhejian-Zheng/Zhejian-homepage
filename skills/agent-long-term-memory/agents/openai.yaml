@@ -1,0 +1,4 @@
+interface:
+  display_name: "对话长期记忆"
+  short_description: "从对话提取有来源的记忆，处理作用域、纠正、冲突、召回与删除"
+  default_prompt: "使用 $agent-long-term-memory，设计从聊天提取、修订和删除长期记忆的闭环。"

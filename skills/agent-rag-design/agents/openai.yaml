@@ -1,0 +1,4 @@
+interface:
+  display_name: "RAG 方案设计"
+  short_description: "按问题与语料选择检索、分块、重排和图方案，并建立对照评估"
+  default_prompt: "使用 $agent-rag-design，为我的知识库设计可评估、可更新的 RAG 管线。"

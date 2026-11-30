@@ -1,0 +1,4 @@
+interface:
+  display_name: "Agent 训练优化"
+  short_description: "确认模型瓶颈后选择后训练方案，核对数据、奖励、资源与验收"
+  default_prompt: "使用 $agent-training-optimization，判断是否值得训练并设计可复现的小规模实验。"
