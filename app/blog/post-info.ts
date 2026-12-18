@@ -3,6 +3,22 @@ import type { BlogCategoryKey } from "./categories";
 export type PostInfo = { slug: string; title: string; summary: string; publishedAt: string; tags: string[]; category: BlogCategoryKey; zh: { title: string; summary: string } };
 export const postInfo: PostInfo[] = [
   {
+    "slug": "openai-agents-sdk-approval-replay",
+    "title": "Replaying a checkpoint in the OpenAI Agents SDK",
+    "summary": "I restored a pending tool call three times. Two approvals put two entries in a list and one row in SQLite. Which part of the system prevented the duplicate?",
+    "publishedAt": "2026-12-18",
+    "tags": [
+      "OpenAI Agents SDK",
+      "Python",
+      "HITL"
+    ],
+    "category": "agents",
+    "zh": {
+      "title": "在 OpenAI Agents SDK 里重放同一份快照",
+      "summary": "一条待审批的工具调用，恢复三次，批准两次。列表里有两条记录，SQLite 里只有一行。究竟是哪一层挡住了重复写入？"
+    }
+  },
+  {
     "slug": "a2a-protocol-multi-agent-orchestration",
     "title": "A2A for Multi-Agent Orchestration: Tasks, Handoffs, and Recovery",
     "summary": "How A2A connects independent agents, and how to build discovery, parallel delegation, goal tracking, human input, and recovery around its task protocol.",

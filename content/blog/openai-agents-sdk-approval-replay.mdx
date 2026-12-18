@@ -1,0 +1,247 @@
+import ArticleLanguage from "@/app/components/ArticleLanguage";
+
+export const metadata = {
+  "title": "Replaying a checkpoint in the OpenAI Agents SDK",
+  "summary": "I restored a pending tool call three times. Two approvals put two entries in a list and one row in SQLite. Which part of the system prevented the duplicate?",
+  "publishedAt": "2026-12-18",
+  "tags": ["OpenAI Agents SDK", "Python", "HITL"],
+  "category": "agents",
+  "zh": {
+    "title": "在 OpenAI Agents SDK 里重放同一份快照",
+    "summary": "一条待审批的工具调用，恢复三次，批准两次。列表里有两条记录，SQLite 里只有一行。究竟是哪一层挡住了重复写入？"
+  }
+};
+
+<ArticleLanguage language="en">
+
+If [Sidecar](/blog/sidecar-gui-agent-harness) taps Save and the screen stays still, a second tap might create a duplicate. I wanted a version of that problem I could reproduce without a phone. I took the last step of a [repository review](/blog/github-repo-review-agent) and gave an agent one tool to post a draft called `D7`.
+
+The interesting moment comes after a service restarts. A reviewer approves D7, a worker posts it, then another worker picks up the same saved approval request. What would stop the second worker from posting it again?
+
+## Who runs the loop?
+
+OpenAI offers [three ways to run an agent](https://developers.openai.com/api/docs/guides/agents). I'd choose based on where I want to put the code that decides what happens next.
+
+- With the **Responses API**, I can call the model directly. For a custom function I can inspect the request, run my handler and pass its result back myself.
+- With the **Agents SDK**, the runner lives in my application. I supply the tools, storage and approval policy. That gives me a useful place to interrupt a run and inspect its state.
+- With the **Agents API**, OpenAI runs a managed Codex harness and keeps progress in a session. That changes who operates the loop. My service still owns the rules for posting a review.
+
+I used the Python SDK, version [0.27.0](https://github.com/openai/openai-agents-python/releases/tag/v0.27.0). An `Agent` describes the model, instructions and available tools. In the default [runner loop](https://openai.github.io/openai-agents-python/running_agents/#the-agent-loop), a function call produces a result that goes back to the model. A final answer ends the run. The model can also request a handoff. A turn limit bounds model turns, so I budget time and external writes separately.
+
+## Who speaks for the review?
+
+If a specialist checks the tests, I'd expose it through `specialist.as_tool()`. The reviewer gets the findings back and writes one response. With a [handoff](https://openai.github.io/openai-agents-python/multi_agent/), the specialist becomes the active agent. It can reply directly. Returning control requires another handoff.
+
+Both choices route work inside the SDK. If the test service runs independently and gives me a task ID to poll or cancel, I also need a contract across services. That's the problem I explored in my [A2A notes](/blog/a2a-protocol-multi-agent-orchestration).
+
+Neither choice settles who can publish. By default an [input guardrail](https://openai.github.io/openai-agents-python/guardrails/) can run alongside the starting agent. A tool may run before that check finishes. An output guardrail sees the final answer, too late to undo a write. I put approval on `post_review` itself and would recheck permissions and the exact draft in the service that owns the write.
+
+## What survives a pause?
+
+With `needs_approval=True` and no prior decision, the [runner returns an interruption](https://openai.github.io/openai-agents-python/human_in_the_loop/). At that point the tool has made zero writes. Three records matter to me.
+
+- A [Session](https://openai.github.io/openai-agents-python/sessions/) carries the conversation across runs. It can tell the next turn which draft we discussed.
+- A [RunState](https://openai.github.io/openai-agents-python/ref/run_state/) captures the paused execution, including the call waiting for a decision. I keep the snapshot on the server and accept only a decision from an authorized reviewer for that specific request.
+- The application needs a durable record of the publication intent and the remote comment ID, if one came back. I use that record to decide what I can safely retry.
+
+A [trace](https://openai.github.io/openai-agents-python/tracing/) helps me reconstruct the order of calls. To show “posted” in the UI, I want a receipt that matches the intended repository, revision and draft.
+
+## One snapshot, three restores
+
+Install `openai-agents==0.27.0` in a virtual environment and run this as a Python script. [ScriptedModel](https://openai.github.io/openai-agents-python/testing/) supplies a tool call and three fixed replies. Tracing is off. The same tool writes to two local stores. A list accepts every append. A SQLite table allows one row per draft. No API key, live model or GitHub write is involved.
+
+```python
+import asyncio
+import sqlite3
+from contextlib import closing
+
+from agents import Agent, RunConfig, Runner, RunState, function_tool
+from agents.testing import ScriptedModel, assistant_message, function_call
+
+
+async def replay(db: sqlite3.Connection) -> None:
+    writes: list[str] = []
+    db.execute("CREATE TABLE reviews (draft TEXT PRIMARY KEY)")
+
+    @function_tool(needs_approval=True)
+    async def post_review(draft_id: str) -> str:
+        writes.append(draft_id)
+        with db:
+            db.execute(
+                "INSERT INTO reviews VALUES (?) "
+                "ON CONFLICT(draft) DO NOTHING",
+                (draft_id,),
+            )
+        return "saved"
+
+    call = function_call(
+        "post_review", {"draft_id": "D7"}, call_id="call_1"
+    )
+    model = ScriptedModel([[call]] + [
+        [assistant_message("done")] for _ in range(3)
+    ])
+    agent = Agent(name="Reviewer", model=model, tools=[post_review])
+    config = RunConfig(tracing_disabled=True)
+    result = await Runner.run(agent, "Post D7", run_config=config)
+    assert len(result.interruptions) == 1 and not writes
+    snapshot = result.to_state().to_string()
+
+    for decision in ("reject", "approve", "approve"):
+        state = await RunState.from_string(agent, snapshot)
+        item, = state.get_interruptions()
+        if decision == "approve":
+            state.approve(item)
+        else:
+            state.reject(item)
+        end = await Runner.run(agent, state, run_config=config)
+        rows = db.execute("SELECT count(*) FROM reviews").fetchone()[0]
+        print(decision, end.final_output, len(writes), rows)
+
+    assert writes == ["D7", "D7"]
+    assert db.execute("SELECT draft FROM reviews").fetchall() == [("D7",)]
+
+
+with closing(sqlite3.connect(":memory:")) as db:
+    asyncio.run(replay(db))
+```
+
+```text
+reject done 0 0
+approve done 1 1
+approve done 2 1
+```
+
+On each pass I restore the original **undecided** snapshot. Each restored copy gets its own decision and resumes through the original top-level agent. The last two columns count entries in the list and rows in the database. Both stores persist across trials. The example expects exactly one pending call. For a batch I'd check every interruption and look for new ones after resuming.
+
+The first trial rejects the call. The second inserts D7 in both stores. The third runs the tool again, so the list contains two entries. SQLite keeps one row because the primary key and `ON CONFLICT` clause absorb the second insert. This is a deliberate replay of an old snapshot. In a real service I would close the request on rejection and refuse any later decision on that copy.
+
+I deliberately made the model say `done` even on rejection. That tests the value of the evidence I chose to display. The experiment measures how the SDK handles replay. It tells me nothing about how often a real model would claim success.
+
+## Where I would prevent the second write
+
+In the experiment D7 identifies a single immutable draft. In a service I would give the publication intent a stable ID before the first attempt. I would bind it to the repository, pull request, head commit and draft digest. If the commit or text changes, I want a new review. A fresh model call ID alone can't identify that business intent across retries.
+
+1. When approval arrives, atomically claim the pending intent. Only the worker that changes its status from pending to publishing may call the remote service. A duplicate callback reads the existing status.
+2. If the service supports idempotency keys, reuse the same key on a retry. Store the returned comment ID with the intent.
+3. If the worker loses the response after a possible write, mark the outcome unknown. Look for a matching remote record first. If the evidence is ambiguous, ask for a check before posting again.
+
+An atomic claim in a shared database handles competing workers. A crash between a remote write and a local commit still leaves a gap. My next test would kill the worker at exactly that point. I'd check that the UI shows an unresolved outcome and that recovery finds the first comment before it can send another.
+
+</ArticleLanguage>
+
+<ArticleLanguage language="zh">
+
+[Sidecar](/blog/sidecar-gui-agent-harness) 点了「保存」，屏幕却没变化。再点一次，会不会多出一条记录？我想找个不用手机也能复现的例子，就从[代码审查 Agent](/blog/github-repo-review-agent) 里借了最后一步。它手里只有一个工具，负责把草稿 `D7` 发成一条评论。
+
+设想服务刚重启。审查人已经点了批准，一个进程也已经发出了评论。另一个进程又读到了同一份待审批快照。谁来拦住第二次发布？
+
+## 谁在跑这个循环
+
+看 OpenAI 的[三种接入方式](https://developers.openai.com/api/docs/guides/agents)时，我先找那段决定下一步做什么的代码。
+
+- 用 **Responses API** 直接调模型。遇到自定义函数调用，我可以自己检查参数、执行函数，再把结果交回模型。
+- 用 **Agents SDK**，运行循环就在我的应用里。工具、存储和审批规则由我接入。这次我想在工具执行前停下来，看看能存下什么，所以选了这一层。
+- 用 **Agents API**，OpenAI 托管 Codex 的执行环境，在会话里保存任务进度。发评论要满足哪些业务条件，仍然由我的服务把关。
+
+这次用的是 Python SDK [0.27.0](https://github.com/openai/openai-agents-python/releases/tag/v0.27.0)。`Agent` 定义模型、指令和可用的工具。在默认的 [Runner 循环](https://openai.github.io/openai-agents-python/running_agents/#the-agent-loop)里，模型请求调用函数，Runner 执行后把结果送回模型。模型交出最终答案时运行结束，也可以中途把任务交给另一位 Agent。`max_turns` 限制模型轮次，我会另外限制耗时和外部写入次数。
+
+## 谁来给出审查结论
+
+如果我只想请另一个 Agent 检查测试覆盖，就用 `specialist.as_tool()`。检查结果交还主审，由主审汇总回复。如果希望对方接过对话、直接回答，就用 [handoff](https://openai.github.io/openai-agents-python/multi_agent/)。交接后，对方成为当前 Agent。要把控制权交回来，还得再安排一次交接。
+
+这两种做法都在 SDK 内部分配工作。如果测试交给独立部署的服务，对方给我一个任务 ID，查进度、取消任务就需要双方约定接口。这是我在 [A2A 那篇笔记](/blog/a2a-protocol-multi-agent-orchestration)里讨论的问题。
+
+能回答和能发布是两回事。默认情况下，[输入护栏](https://openai.github.io/openai-agents-python/guardrails/)可以和起始 Agent 并行运行，检查结束前工具可能已经执行了。等输出护栏检查最终答案时，发出去的评论也收不回来。所以我把审批设在 `post_review` 上，真正写入前还会由服务端复核权限和草稿内容。
+
+## 暂停时该保存什么
+
+给函数设上 `needs_approval=True`，还没有审批决定时，[Runner 会返回待审批项](https://openai.github.io/openai-agents-python/human_in_the_loop/)。此时工具的写入次数是零。我会分开保存三种记录。
+
+- [Session](https://openai.github.io/openai-agents-python/sessions/) 记住多次运行之间的对话，下一轮还知道刚才讨论的是哪份草稿。
+- [RunState](https://openai.github.io/openai-agents-python/ref/run_state/) 保存这次运行停在哪里，里面有正在等决定的工具调用。快照留在可信的服务端，客户端只提交针对这一次请求的审批决定，服务端再核验审批人和请求的归属。
+- 业务库记录原本打算发哪条评论，以及远端返回的评论 ID。遇到超时，我靠它判断能不能重试。
+
+排查调用顺序时我会看 [trace](https://openai.github.io/openai-agents-python/tracing/)。要在界面上写「已发布」，我还得拿到能和仓库、提交版本、草稿对得上的回执。
+
+## 用同一份快照恢复三次
+
+在虚拟环境里安装 `openai-agents==0.27.0`，把下面的代码存为 Python 脚本就能复现。[ScriptedModel](https://openai.github.io/openai-agents-python/testing/) 预先给出一次工具调用和三次固定回复。我关掉了追踪上报，让工具同时往内存列表和 SQLite 内存表里写。列表每次都追加，表里用草稿编号当主键。整个实验不需要密钥，也不会调用线上模型或向 GitHub 发评论。
+
+```python
+import asyncio
+import sqlite3
+from contextlib import closing
+
+from agents import Agent, RunConfig, Runner, RunState, function_tool
+from agents.testing import ScriptedModel, assistant_message, function_call
+
+
+async def replay(db: sqlite3.Connection) -> None:
+    writes: list[str] = []
+    db.execute("CREATE TABLE reviews (draft TEXT PRIMARY KEY)")
+
+    @function_tool(needs_approval=True)
+    async def post_review(draft_id: str) -> str:
+        writes.append(draft_id)
+        with db:
+            db.execute(
+                "INSERT INTO reviews VALUES (?) "
+                "ON CONFLICT(draft) DO NOTHING",
+                (draft_id,),
+            )
+        return "saved"
+
+    call = function_call(
+        "post_review", {"draft_id": "D7"}, call_id="call_1"
+    )
+    model = ScriptedModel([[call]] + [
+        [assistant_message("done")] for _ in range(3)
+    ])
+    agent = Agent(name="Reviewer", model=model, tools=[post_review])
+    config = RunConfig(tracing_disabled=True)
+    result = await Runner.run(agent, "Post D7", run_config=config)
+    assert len(result.interruptions) == 1 and not writes
+    snapshot = result.to_state().to_string()
+
+    for decision in ("reject", "approve", "approve"):
+        state = await RunState.from_string(agent, snapshot)
+        item, = state.get_interruptions()
+        if decision == "approve":
+            state.approve(item)
+        else:
+            state.reject(item)
+        end = await Runner.run(agent, state, run_config=config)
+        rows = db.execute("SELECT count(*) FROM reviews").fetchone()[0]
+        print(decision, end.final_output, len(writes), rows)
+
+    assert writes == ["D7", "D7"]
+    assert db.execute("SELECT draft FROM reviews").fetchall() == [("D7",)]
+
+
+with closing(sqlite3.connect(":memory:")) as db:
+    asyncio.run(replay(db))
+```
+
+```text
+reject done 0 0
+approve done 1 1
+approve done 2 1
+```
+
+三次都从**还没做决定**的原始快照恢复。每份副本各自收到一次决定，再由最初的顶层 Agent 继续运行。最后两列分别是列表长度和数据库行数，两边都保留前几次的结果。示例只处理一个待审批项。批量调用时要逐项核对，恢复后还要检查有没有新的待审批项。
+
+第一次拒绝，工具没有执行。第二次批准，列表和表里各有一个 D7。第三次加载旧快照再批准，工具又执行了一遍。列表多了一个 D7，SQLite 靠主键和 `ON CONFLICT` 跳过了第二次插入。实验故意允许重放旧快照。真实服务里，一旦拒绝，就该关闭那张审批单，后来的决定不能再生效。
+
+我故意把拒绝后的回复也写成 `done`。如果界面只看最后一句话，三次都会显示完成。这个实验能检验 SDK 怎么处理重放，无法推断真实模型会多频繁地误报成功。
+
+## 第二次发布应该拦在哪里
+
+实验里的 D7 只代表一份内容固定的草稿。真正上线时，我会在第一次尝试前给这次发布分配稳定的业务 ID，绑定仓库、PR、提交哈希和草稿摘要。提交版本或正文有变化，就重新审。单靠模型每次生成的工具调用 ID，很难认出两次请求其实在发同一条评论。
+
+1. 收到批准决定时，用条件更新把记录从「待审批」改成「发布中」。只有更新成功的进程可以发送，重复回调直接读取已有状态。
+2. 如果下游支持幂等键，重试沿用同一个键。拿到评论 ID 后，把它和这次发布的记录一起存下。
+3. 请求可能已经送达却丢了响应时，先标为「结果未知」，再去远端核对。证据不足就请人确认，暂停重发。
+
+共享数据库里的条件更新能挡住两个进程同时发送。但远端收下评论和本地保存回执之间还有一段空隙。下一次做故障测试，我会在这个时候停掉进程，检查界面能否如实显示「结果未知」，恢复后能否先找回第一条评论。
+
+</ArticleLanguage>

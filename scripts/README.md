@@ -49,8 +49,8 @@ pages, clipboard success/failure, dialog keyboard/focus/close behavior and respo
 
 ## Front end
 
-The whole site uses IBM Plex Sans for text and JetBrains Mono for navigation, metadata,
-code and labels. The shared palette is deep blue-black, cool grey and one signal cyan;
+The whole site uses IBM Plex Sans for text and navigation and JetBrains Mono for
+code and technical labels. The shared palette is deep blue-black, cool grey and one signal cyan;
 there is no warm beige or violet. Blog pages add the `INDEX.SYS` console and a slower
 reading layout; Home, About and Contact use the same header, grid, surfaces and type.
 The two fonts are bundled in `app/fonts` and loaded with `next/font/local`, so
@@ -59,8 +59,12 @@ are recorded in `app/fonts/README.md`.
 
 The blog index renders every note with track anchors and live counts. Article pages
 expose reading time, a generated table of contents, and a language switch that stays on
-the current article. The Home hero fills the first screen and its featured project card
-carries the one moving trace; everything else responds to hover only.
+the current article. Home starts with a portrait and a featured experiment.
+`approvalNoteSlug` in `app/home-data.ts` links the demo to its bilingual note.
+The radio controls replay the three recorded outcomes in that note. They make no
+model calls or writes. Keep the article output and the replay counts in sync.
+The remaining notes exclude both the experiment and the selected projects.
+Publication dates are calendar dates displayed in UTC in both SSR and the browser.
 
 Language URLs are `?lang=en` and `?lang=zh`, each with a self canonical and reciprocal
 hreflang. Explicit URL language wins over the preference cookie. Without either, English
@@ -100,7 +104,9 @@ python3 -m venv /tmp/zhejian-ui-test
 
 The script checks English and Chinese SSR, inactive article text absent from the response,
 canonical URLs, cookie persistence, image response size, skip link and navigation focus,
-320/390px layouts and reduced motion. Screenshots are saved under `/tmp/site-*.png`.
+320/390px layouts and reduced motion. It also checks the approval replay, its
+article, the table of contents and publication dates west of UTC.
+Screenshots are saved under `/tmp/site-*.png`.
 
 Use `SITE_TEST_URL=http://localhost:3001` before the browser command when testing an
 already-running development server on port 3001. The current motion check verifies

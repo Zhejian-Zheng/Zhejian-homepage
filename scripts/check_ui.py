@@ -1,4 +1,4 @@
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import Page, expect, sync_playwright
 from pathlib import Path
 import json
 import os
@@ -8,6 +8,35 @@ SKILL_ROOT: Path = Path(__file__).resolve().parents[1] / "skills"
 SKILL_SLUGS: list[str] = sorted(path.parent.name for path in SKILL_ROOT.glob("*/SKILL.md"))
 BLOG_ROOT: Path = Path(__file__).resolve().parents[1] / "content" / "blog"
 BLOG_COUNT: int = len(list(BLOG_ROOT.glob("*.mdx")))
+APPROVAL_NOTE: str = "/blog/openai-agents-sdk-approval-replay"
+
+def check_replay(page: Page) -> None:
+ link=page.locator(f'main a[href="{APPROVAL_NOTE}"]')
+ expect(link).to_have_count(1)
+ expect(link).to_be_in_viewport()
+ steps=page.locator('.replay').get_by_role('radio')
+ results=page.locator('.replay-result code')
+ expect(steps).to_have_count(3)
+ for i,(entries,rows) in enumerate([("0","0"),("1","1"),("2","1")]):
+  if i==0:
+   steps.first.check()
+  else:
+   page.keyboard.press('ArrowRight')
+  expect(steps.nth(i)).to_be_checked()
+  expect(results).to_have_text(["done",entries,rows])
+
+def check_approval_note(page: Page, lang: str, html: str) -> None:
+ assert ("One snapshot, three restores" in html)==(lang=="en")
+ assert ("用同一份快照恢复三次" in html)==(lang=="zh")
+ expect(page.locator('.article-language')).to_have_count(1)
+ expect(page.locator('article pre code.language-python')).to_contain_text("ScriptedModel")
+ expect(page.locator('article pre code.language-text')).to_have_text(
+  "reject done 0 0\napprove done 1 1\napprove done 2 1"
+ )
+ headings=page.locator('article h2').evaluate_all('(els)=>els.map(el=>"#"+el.id)')
+ assert headings and len(set(headings))==len(headings)
+ for nav in ['.article-toc','.toc-mobile']:
+  assert page.locator(nav+' a').evaluate_all('(els)=>els.map(el=>el.getAttribute("href"))')==headings
 
 def check() -> None:
  with sync_playwright() as p:
@@ -16,9 +45,15 @@ def check() -> None:
   page=context.new_page()
   errors: list[str]=[]
   page.on('pageerror', lambda error: errors.append(str(error)))
+  # publishedAt is a date without a time. A client west of UTC must not lose a day.
+  west=browser.new_page(timezone_id='America/Los_Angeles')
+  west.on('pageerror', lambda error: errors.append(str(error)))
+  west.goto(BASE_URL+APPROVAL_NOTE+'?lang=en',wait_until='networkidle')
+  expect(west.locator('.article-spec__row strong').first).to_have_text('Dec 18, 2026')
+  west.close()
   results=[]
   for lang in ['en','zh']:
-   for path in ['/','/about','/blog','/skills','/contact','/blog/sidecar-gui-agent-harness']:
+   for path in ['/','/about','/blog','/skills','/contact','/blog/sidecar-gui-agent-harness',APPROVAL_NOTE]:
     response=page.goto(BASE_URL+path+'?lang='+lang,wait_until='networkidle')
     assert response and response.status==200,(path,response.status if response else None)
     assert page.locator('main').count()==1,path
@@ -26,8 +61,13 @@ def check() -> None:
     canonical=page.locator('link[rel="canonical"]').get_attribute('href')
     assert canonical=='https://zhejian-homepage.vercel.app'+path+'?lang='+lang,(path,lang,canonical)
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'),path
+    if path == '/':
+     check_replay(page)
+    if path == APPROVAL_NOTE:
+     check_approval_note(page,lang,response.text())
     if path == '/blog':
      assert page.locator('a[href^="/blog/"]').count()==BLOG_COUNT,'blog should expose every note'
+     expect(page.locator(f'#category-agents a[href="{APPROVAL_NOTE}"]')).to_have_count(1)
      assert page.locator('.index-console').is_visible()
     if path == '/skills':
      assert page.get_by_role('heading',name='Agent Skills',exact=True).is_visible()
@@ -146,9 +186,16 @@ def check() -> None:
   assert page.locator('link[rel="canonical"]').get_attribute('href')=='https://zhejian-homepage.vercel.app/skills?lang=zh'
   for width,height in [(1024,768),(768,1024),(390,844),(320,844)]:
    page.set_viewport_size({'width':width,'height':height})
-   for path in ['/','/about','/blog','/skills','/skills/agent-context-engineering','/contact','/blog/sidecar-gui-agent-harness']:
+   for path in ['/','/about','/blog','/skills','/skills/agent-context-engineering','/contact','/blog/sidecar-gui-agent-harness',APPROVAL_NOTE]:
     page.goto(BASE_URL+path+'?lang=zh',wait_until='networkidle')
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'),(path,width)
+    if path=='/':
+     check_replay(page)
+     page.locator('.feature-link').click()
+     page.wait_for_url('**'+APPROVAL_NOTE)
+     expect(page.locator('html')).to_have_attribute('lang','zh-CN')
+     expect(page.locator('h1')).to_contain_text('OpenAI Agents SDK')
+     page.goto(BASE_URL+'/?lang=zh',wait_until='networkidle')
     if width==390 and path=='/blog':
      assert page.locator('.toc-mobile').count()==0
     if width==390 and '/blog/sidecar' in path:

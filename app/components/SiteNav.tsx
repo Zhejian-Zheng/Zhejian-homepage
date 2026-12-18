@@ -63,7 +63,7 @@ export default function SiteNav() {
 								key={item.key}
 								href={item.href}
 								aria-current={active === item.key ? "page" : undefined}
-								className={`min-h-10 border-b px-3 py-2 font-mono text-xs uppercase tracking-[0.16em] transition ${
+								className={`min-h-10 border-b px-3 py-2 text-sm transition ${
 									active === item.key
 										? "border-accent text-field-paper"
 										: "border-transparent text-slate-400 hover:border-primary hover:text-field-paper"
@@ -106,7 +106,7 @@ export default function SiteNav() {
 							href={item.href}
 							onClick={closeMenu}
 							aria-current={active === item.key ? "page" : undefined}
-							className={`flex min-h-12 items-center justify-between border-b border-white/10 font-mono text-xs uppercase tracking-[0.16em] ${
+							className={`flex min-h-12 items-center justify-between border-b border-white/10 text-base ${
 								active === item.key ? "text-accent" : "text-slate-300"
 							}`}
 						>

@@ -7,6 +7,7 @@ const postTranslations = Object.fromEntries(postInfo.map(post => [post.slug, pos
 
 const tagTranslations: Record<string, string> = {
 	"AI Agent": "AI Agent",
+	"Agent Engineering": "Agent 工程",
 	AgentScope: "AgentScope",
 	Algorithms: "算法",
 	"AWS S3": "AWS S3",
@@ -46,6 +47,7 @@ const tagTranslations: Record<string, string> = {
 	Prototype: "原型",
 	Python: "Python",
 	React: "React",
+	Recovery: "恢复机制",
 	"Reinforcement Learning": "强化学习",
 	Resume: "简历",
 	Rust: "Rust",
@@ -57,6 +59,7 @@ const tagTranslations: Record<string, string> = {
 	Solana: "Solana",
 	"Static Analysis": "静态分析",
 	"Supervised Learning": "监督学习",
+	Systems: "系统",
 	"Tailwind CSS": "Tailwind CSS",
 	TCP: "TCP",
 	Testing: "测试",
@@ -99,6 +102,8 @@ export function LocalizedTag({ tag }: { tag: string }) {
 export function LocalizedDate({ date }: { date: string }) {
 	const { language } = useLanguage();
 	const formatter = new Intl.DateTimeFormat(language === "zh" ? "zh-CN" : "en", {
+		// publishedAt is a calendar date. Parse and display it in the same zone.
+		timeZone: "UTC",
 		month: "short",
 		day: "numeric",
 		year: "numeric"
