@@ -123,7 +123,7 @@ const aboutCopy = {
 	en: {
 		eyebrow: "Route log · Ningbo to Sydney",
 		title: "The route behind the work",
-		intro: "I am a software engineer and technical writer shaped by two cities, a computer science education, and a preference for systems that explain themselves.",
+		intro: "I grew up in Ningbo and studied computer science in Sydney. I build backend systems and AI agents, and write about what happens when a task fails halfway through.",
 		portraitAlt: "Zhejian Zheng outdoors in Australia",
 		portraitLabel: "Personal field record",
 		journey: "Journey log",
@@ -139,7 +139,7 @@ const aboutCopy = {
 	zh: {
 		eyebrow: "经历路线 · 从宁波到悉尼",
 		title: "作品背后的经历路线",
-		intro: "我是一名软件工程师与技术写作者。两座城市、计算机科学教育，以及对“系统应该能解释自己”的坚持，共同塑造了现在的我。",
+		intro: "我在宁波长大，在悉尼读计算机科学。现在做后端系统和 AI Agent，也写技术文章，记录任务中途失败后，系统怎样恢复、怎样核对结果。",
 		portraitAlt: "郑哲坚在澳大利亚的户外照片",
 		portraitLabel: "个人现场记录",
 		journey: "经历记录",

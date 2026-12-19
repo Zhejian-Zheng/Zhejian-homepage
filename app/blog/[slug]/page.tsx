@@ -48,7 +48,16 @@ export default function BlogPostPage({ params }: { params: { slug: string } }) {
 	const previousPost = currentIndex > 0 ? blogPosts[currentIndex - 1] : undefined;
 	const nextPost = currentIndex >= 0 && currentIndex < blogPosts.length - 1 ? blogPosts[currentIndex + 1] : undefined;
 	const Post = post.Component;
-	const traceNumber = String(currentIndex + 1).padStart(3, "0");
+	// The adjacent posts already have their own navigation below.
+	const related = blogPosts
+		.filter((_, index) => Math.abs(index - currentIndex) > 1)
+		.map(candidate => ({
+			post: candidate,
+			score: (candidate.category === category ? 2 : 0) + candidate.tags.filter(tag => post.tags.includes(tag)).length
+		}))
+		.filter(item => item.score > 0)
+		.sort((a, b) => b.score - a.score)
+		.slice(0, 2);
 
 	return (
 		<div className="field-page article-page">
@@ -56,9 +65,8 @@ export default function BlogPostPage({ params }: { params: { slug: string } }) {
 				<nav className="article-breadcrumb" aria-label={language === "zh" ? "文章导航" : "Article navigation"}>
 					<Link href="/blog" className="article-back">
 						<span aria-hidden="true">←</span>
-						<LocalizedText en="All notes" zh="全部笔记" />
+						<LocalizedText en="All posts" zh="全部文章" />
 					</Link>
-					<span className="article-trace">TRACE / {categoryLabels.code} / {traceNumber}</span>
 				</nav>
 
 				<header className="article-hero">
@@ -78,7 +86,7 @@ export default function BlogPostPage({ params }: { params: { slug: string } }) {
 						<div className="article-meta-row">
 							<div className="article-tags">
 								{post.tags.map((tag) => (
-									<span key={tag}><LocalizedTag tag={tag} /></span>
+									<Link key={tag} href={`/blog?tag=${encodeURIComponent(tag)}#note-index`}><LocalizedTag tag={tag} /></Link>
 								))}
 							</div>
 							<BlogLanguageSwitch label={language === "zh" ? "阅读语言" : "READ IN"} />
@@ -102,10 +110,6 @@ export default function BlogPostPage({ params }: { params: { slug: string } }) {
 							<span><LocalizedText en="Versions" zh="版本" /></span>
 							<strong>EN + 中文</strong>
 						</div>
-						<div className="article-spec__source">
-							<span className="article-spec__live"><i aria-hidden="true" />{categoryLabels.code}.LOG</span>
-							<span>{traceNumber}</span>
-						</div>
 					</aside>
 				</header>
 
@@ -117,7 +121,7 @@ export default function BlogPostPage({ params }: { params: { slug: string } }) {
 								<ol>
 									{reading.toc.map((entry, index) => (
 										<li key={entry.id}>
-											<a href={`#${entry.id}`}><span>{String(index + 1).padStart(2, "0")}</span>{entry.label}</a>
+											<Link href={`#${entry.id}`}><span>{String(index + 1).padStart(2, "0")}</span>{entry.label}</Link>
 										</li>
 									))}
 								</ol>
@@ -136,10 +140,10 @@ export default function BlogPostPage({ params }: { params: { slug: string } }) {
 								<ol>
 									{reading.toc.map((entry, index) => (
 										<li key={entry.id}>
-											<a href={`#${entry.id}`}>
+											<Link href={`#${entry.id}`}>
 												<span className="article-toc__index">{String(index + 1).padStart(2, "0")}</span>
 												<span>{entry.label}</span>
-											</a>
+											</Link>
 										</li>
 									))}
 								</ol>
@@ -163,25 +167,36 @@ export default function BlogPostPage({ params }: { params: { slug: string } }) {
 					</aside>
 				</div>
 
+				{related.length > 0 && (
+					<section className="related-posts" aria-labelledby="related-title">
+						<h2 id="related-title"><LocalizedText en="Related reading" zh="相关文章" /></h2>
+						{related.map(({ post: item }) => (
+							<Link key={item.slug} href={`/blog/${item.slug}`}>
+								<LocalizedPostTitle slug={item.slug} title={item.title} />
+								<span aria-hidden="true">↗</span>
+							</Link>
+						))}
+					</section>
+				)}
+
 				<nav className="article-pagination" aria-label={language === "zh" ? "上一篇和下一篇" : "Previous and next notes"}>
 					{previousPost ? (
 						<Link href={`/blog/${previousPost.slug}`} className="pagination-card pagination-card--prev group">
 							<span className="pagination-card__label">← <LocalizedText en="Previous" zh="上一篇" /></span>
 							<span className="pagination-card__title"><LocalizedPostTitle slug={previousPost.slug} title={previousPost.title} /></span>
 						</Link>
-					) : <span />}
+					) : null}
 					{nextPost ? (
 						<Link href={`/blog/${nextPost.slug}`} className="pagination-card pagination-card--next group">
 							<span className="pagination-card__label"><LocalizedText en="Next" zh="下一篇" /> →</span>
 							<span className="pagination-card__title"><LocalizedPostTitle slug={nextPost.slug} title={nextPost.title} /></span>
 						</Link>
-					) : <span />}
+					) : null}
 				</nav>
 
 				<footer className="article-footer">
 					<span className="brand-monogram" aria-hidden="true">z.</span>
-					<span><LocalizedText en="End of note" zh="笔记结束" /> · {traceNumber}</span>
-					<Link href="/blog"><LocalizedText en="Back to all notes" zh="返回全部笔记" /> ↗</Link>
+					<Link href="/blog"><LocalizedText en="Back to all posts" zh="返回全部文章" /> ↗</Link>
 				</footer>
 			</main>
 		</div>

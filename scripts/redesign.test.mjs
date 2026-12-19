@@ -34,23 +34,36 @@ test("homepage keeps project and article records", async () => {
 
 	assert.doesNotMatch(home, /api\.quotable\.io/);
 	assert.match(homeData, /selectedBuildSlugs/);
-	assert.match(page, /selectedBuildSlugs/);
+	assert.match(home, /selectedBuildSlugs/);
+	assert.match(page, /postInfo\.slice\(0, 3\)/);
+	assert.match(home, /<SelectedProjects \/>[\s\S]*<ApprovalReplay \/>/);
+	assert.match(home, /<ClockEvidence \/>/);
+	assert.match(home, /<Link href="#selected-builds"/);
+	for (const match of homeData.matchAll(/"([a-z0-9-]+)"/g)) {
+		assert.ok(await source(`content/blog/${match[1]}.mdx`), `Missing blog post ${match[1]}`);
+	}
 	assert.match(home, /latestNotes/);
 	assert.match(home, /project-card/);
 	assert.doesNotMatch(home, /HomeMotion/);
 });
 
 test("blog uses explicit categories and a complete index", async () => {
-	const [categories, index, article] = await Promise.all([
+	const [categories, page, index, article] = await Promise.all([
 		source("app/blog/categories.ts"),
 		source("app/blog/page.tsx"),
+		source("app/blog/NoteIndex.tsx"),
 		source("app/blog/[slug]/page.tsx")
 	]);
 
 	assert.match(categories, /getBlogCategory/);
 	assert.match(categories, /\?\? "archive"/);
+	assert.match(page, /<NoteIndex \/>/);
 	assert.match(index, /blogCategoryOrder/);
 	assert.match(index, /note-record/);
+	assert.match(index, /type="search"/);
+	assert.match(index, /getLocalizedTag/);
+	assert.doesNotMatch(index, /from "\.\/posts"/);
+	assert.match(article, /related-posts/);
 	assert.doesNotMatch(index, /<details/);
 	assert.match(article, /getArticleReading/);
 	assert.match(article, /article-toc/);

@@ -67,7 +67,7 @@ export default function SkillsPage() {
 						<p className="field-meta">{copy.eyebrow}</p>
 						<h1 className="field-display">Agent Skills<span aria-hidden="true">.</span></h1>
 						<p className="skills-lead">{copy.intro}</p>
-						<div className="skills-actions"><a href="#ai-agent-engineering" className="btn-primary">{copy.browse}<span aria-hidden="true">↓</span></a><Link href="/blog#category-agents" className="text-link">{copy.notes}<span className="link-arrow" aria-hidden="true">↗</span></Link></div>
+						<div className="skills-actions"><Link href="#ai-agent-engineering" className="btn-primary">{copy.browse}<span aria-hidden="true">↓</span></Link><Link href="/blog#category-agents" className="text-link">{copy.notes}<span className="link-arrow" aria-hidden="true">↗</span></Link></div>
 					</div>
 					<aside className="field-panel skill-file" aria-label={copy.fileLabel}>
 						<div className="skill-file__bar"><span>SKILL.md</span><span aria-hidden="true">[ + ]</span></div>

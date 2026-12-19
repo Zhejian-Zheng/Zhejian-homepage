@@ -3,6 +3,7 @@
 import { type FormEvent, useState } from "react";
 import { useLanguage } from "../components/language";
 
+const CONTACT_EMAIL = "zj.zheng1@gmail.com";
 const WEB3FORMS_ENDPOINT = "https://api.web3forms.com/submit";
 const WEB3FORMS_ACCESS_KEY = (process.env.NEXT_PUBLIC_WEB3FORMS_ACCESS_KEY ?? "").trim();
 
@@ -13,9 +14,8 @@ type FormStatus = {
 
 const contactCopy = {
 	en: {
-		eyebrow: "Transmission line · Open",
 		title: "Open Channel",
-		intro: "A direct line for thoughtful technical work, collaboration, and conversations that benefit from concrete context.",
+		intro: "Have a question about a project or an idea for working together? Send me a note.",
 		reasonsTitle: "Good reasons to write",
 		reasons: ["Agent systems and LLM application engineering", "Backend or full-stack product collaboration", "Technical writing, code review, and engineering discussion"],
 		channelsTitle: "Direct channels",
@@ -24,15 +24,14 @@ const contactCopy = {
 		linkedin: "LinkedIn",
 		location: "Sydney, Australia · Ningbo, China",
 		workMode: "Remote and hybrid collaboration",
-		formCode: "MSG-01",
-		formTitle: "Send a field message",
-		formIntro: "Include the problem, intended outcome, and any useful links. Clear context makes the first reply more useful.",
+		emailTitle: "Email me",
+		formTitle: "Send a message",
+		formIntro: "Tell me what you’re working on, where you’re stuck and what you’ve tried. A link to the project helps, too.",
 		name: "Name",
 		namePlaceholder: "Your name",
 		emailPlaceholder: "you@example.com",
 		message: "Message",
 		messagePlaceholder: "What are you building, investigating, or deciding?",
-		formNotConfigured: "This form is not connected yet. Email me directly while the channel is being configured.",
 		formNotConfiguredStatus: "The contact form is not configured. Use the email link instead.",
 		success: "Message delivered. I will reply as soon as I can.",
 		fallbackError: "The message could not be delivered. Please use the email link instead.",
@@ -42,9 +41,8 @@ const contactCopy = {
 		footer: "Channel remains open for useful work and clear questions"
 	},
 	zh: {
-		eyebrow: "通信线路 · 开放",
 		title: "保持联系",
-		intro: "这里适合讨论具体的技术工作、合作机会，以及那些带着清楚背景信息的问题。",
+		intro: "想聊聊某个项目、文章里的细节，或是一起做点什么？欢迎给我写信。",
 		reasonsTitle: "适合联系我的事项",
 		reasons: ["Agent 系统与 LLM 应用工程", "后端或全栈产品合作", "技术写作、代码审查与工程讨论"],
 		channelsTitle: "直接联系方式",
@@ -53,15 +51,14 @@ const contactCopy = {
 		linkedin: "LinkedIn",
 		location: "澳大利亚悉尼 · 中国宁波",
 		workMode: "支持远程与混合协作",
-		formCode: "消息-01",
-		formTitle: "发送一条现场消息",
-		formIntro: "请说明问题、希望达成的结果，以及有帮助的链接。背景越清楚，第一次回复就越有价值。",
+		emailTitle: "给我发邮件",
+		formTitle: "给我留言",
+		formIntro: "可以说说你在做什么，遇到了什么问题，已经试过哪些办法。如果有项目链接，也可以一起发来。",
 		name: "姓名",
 		namePlaceholder: "你的名字",
 		emailPlaceholder: "you@example.com",
 		message: "消息",
 		messagePlaceholder: "你正在构建、调查或决定什么？",
-		formNotConfigured: "表单暂未连接。配置完成前，请直接通过邮箱联系我。",
 		formNotConfiguredStatus: "联系表单尚未配置，请使用邮箱链接。",
 		success: "消息已送达，我会尽快回复。",
 		fallbackError: "消息未能送达，请改用邮箱联系。",
@@ -99,7 +96,7 @@ export default function ContactContent() {
 			const response = await fetch(WEB3FORMS_ENDPOINT, { method: "POST", body: formData });
 			const result = await response.json().catch(() => null);
 
-			if (!response.ok || result?.success === false) {
+			if (!response.ok || result?.success !== true) {
 				throw new Error(result?.message ?? copy.fallbackError);
 			}
 
@@ -113,7 +110,7 @@ export default function ContactContent() {
 	};
 
 	const channels = [
-		{ label: copy.email, value: "zj.zheng1@gmail.com", href: "mailto:zj.zheng1@gmail.com", external: false },
+		{ label: copy.email, value: CONTACT_EMAIL, href: `mailto:${CONTACT_EMAIL}`, external: false },
 		{ label: copy.github, value: "@Zhejian-Zheng", href: "https://github.com/Zhejian-Zheng", external: true },
 		{ label: copy.linkedin, value: language === "zh" ? "郑哲坚" : "Zhejian Zheng", href: "https://www.linkedin.com/in/zhejian-zheng-9a5563312/", external: true }
 	];
@@ -123,10 +120,7 @@ export default function ContactContent() {
 
 			<main id="main-content" tabIndex={-1} className="field-wrap">
 				<header className="grid gap-8 border-b border-white/15 pb-10 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-end">
-					<div>
-						<p className="field-meta text-accent">{copy.eyebrow}</p>
-						<h1 className="field-display mt-4 text-6xl font-semibold leading-none sm:text-8xl">{copy.title}</h1>
-					</div>
+					<h1 className="field-display text-6xl font-semibold leading-none sm:text-8xl">{copy.title}</h1>
 					<p className="text-base leading-7 text-slate-300">{copy.intro}</p>
 				</header>
 
@@ -147,12 +141,12 @@ export default function ContactContent() {
 						<section>
 							<p className="field-meta text-secondary">{copy.channelsTitle}</p>
 							<div className="mt-5 border-b border-white/15">
-								{channels.map((channel) => (
+								{channels.filter(channel => WEB3FORMS_ACCESS_KEY || channel.external).map((channel) => (
 									<a
 										key={channel.label}
 										href={channel.href}
 										target={channel.external ? "_blank" : undefined}
- aria-label={channel.external ? `${channel.label} (${language === "zh" ? "在新窗口打开" : "opens in a new window"})` : undefined}
+										aria-label={channel.external ? `${channel.label} (${language === "zh" ? "在新窗口打开" : "opens in a new window"})` : undefined}
 										rel={channel.external ? "noreferrer" : undefined}
 										className="group field-record-link flex items-center justify-between gap-4 border-t border-white/15 py-4"
 									>
@@ -166,49 +160,52 @@ export default function ContactContent() {
 							</div>
 							<div className="mt-5 border-l-2 border-accent pl-4">
 								<p className="text-sm text-field-paper">{copy.location}</p>
-								<p className="mt-1 font-mono text-xs uppercase tracking-[0.12em] text-slate-500">{copy.workMode}</p>
+								<p className="mt-1 text-sm text-slate-400">{copy.workMode}</p>
 							</div>
 						</section>
 					</div>
 
-					<section className="field-panel border-t-2 border-t-primary p-6 sm:p-8">
-						<p className="field-meta text-primary">{copy.formCode}</p>
-						<h2 className="field-display mt-3 text-4xl font-semibold">{copy.formTitle}</h2>
-						<p className="mt-3 max-w-2xl text-sm leading-6 text-slate-400">{copy.formIntro}</p>
+					<section className={`field-panel self-start p-6 sm:p-8${WEB3FORMS_ACCESS_KEY ? "" : " order-first lg:order-none"}`}>
+						<h2 className="field-display text-3xl font-semibold">{WEB3FORMS_ACCESS_KEY ? copy.formTitle : copy.emailTitle}</h2>
+						<p className="mt-3 max-w-2xl text-base leading-7 text-slate-300">{copy.formIntro}</p>
 
-						<form onSubmit={handleSubmit} className="mt-8 space-y-5">
-							<input type="checkbox" name="botcheck" className="hidden" tabIndex={-1} autoComplete="off" />
-							<div className="grid gap-5 sm:grid-cols-2">
-								<label className="space-y-2">
-									<span className="field-meta text-slate-300">{copy.name}</span>
-									<input name="name" type="text" required className="field-input" placeholder={copy.namePlaceholder} />
+						{WEB3FORMS_ACCESS_KEY ? (
+							<form onSubmit={handleSubmit} className="mt-8 space-y-5">
+								<input type="checkbox" name="botcheck" className="hidden" tabIndex={-1} autoComplete="off" />
+								<div className="grid gap-5 sm:grid-cols-2">
+									<label className="space-y-2">
+										<span className="field-meta text-slate-300">{copy.name}</span>
+										<input name="name" type="text" required className="field-input" placeholder={copy.namePlaceholder} />
+									</label>
+									<label className="space-y-2">
+										<span className="field-meta text-slate-300">{copy.email}</span>
+										<input name="email" type="email" required className="field-input" placeholder={copy.emailPlaceholder} />
+									</label>
+								</div>
+								<label className="block space-y-2">
+									<span className="field-meta text-slate-300">{copy.message}</span>
+									<textarea name="message" required rows={7} className="field-input resize-none" placeholder={copy.messagePlaceholder} />
 								</label>
-								<label className="space-y-2">
-									<span className="field-meta text-slate-300">{copy.email}</span>
-									<input name="email" type="email" required className="field-input" placeholder={copy.emailPlaceholder} />
-								</label>
-							</div>
-							<label className="block space-y-2">
-								<span className="field-meta text-slate-300">{copy.message}</span>
-								<textarea name="message" required rows={7} className="field-input resize-none" placeholder={copy.messagePlaceholder} />
-							</label>
 
-							{!WEB3FORMS_ACCESS_KEY && (
-								<p className="border-l-2 border-accent bg-accent/10 px-4 py-3 text-sm text-amber-100">{copy.formNotConfigured}</p>
-							)}
-							{status.message && (
-								<p className={`border-l-2 px-4 py-3 text-sm ${status.type === "success" ? "border-secondary bg-secondary/10 text-green-100" : "border-rose-400 bg-rose-400/10 text-rose-100"}`} role="status">
-									{status.message}
-								</p>
-							)}
+								{status.message && (
+									<p className={`border-l-2 px-4 py-3 text-sm ${status.type === "success" ? "border-secondary bg-secondary/10 text-green-100" : "border-rose-400 bg-rose-400/10 text-rose-100"}`} role="status">
+										{status.message}
+									</p>
+								)}
 
-							<div className="flex flex-col gap-3 border-t border-white/10 pt-5 sm:flex-row sm:items-center sm:justify-between">
-								<button type="submit" disabled={isSubmitting || !WEB3FORMS_ACCESS_KEY} className="btn-primary px-6 py-3 font-mono text-xs uppercase tracking-[0.12em] disabled:cursor-not-allowed disabled:opacity-40">
-									{isSubmitting ? copy.sending : copy.submit}
-								</button>
-								<p className="field-meta">{copy.response}</p>
+								<div className="flex flex-col gap-3 border-t border-white/10 pt-5 sm:flex-row sm:items-center sm:justify-between">
+									<button type="submit" disabled={isSubmitting} className="btn-primary px-6 py-3 font-mono text-xs uppercase tracking-[0.12em] disabled:cursor-not-allowed disabled:opacity-40">
+										{isSubmitting ? copy.sending : copy.submit}
+									</button>
+									<p className="field-meta">{copy.response}</p>
+								</div>
+							</form>
+						) : (
+							<div className="mt-6">
+								<a className="text-lg text-primary underline underline-offset-4 break-words" href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
+								<p className="mt-4 text-sm text-slate-400">{copy.response}</p>
 							</div>
-						</form>
+						)}
 					</section>
 				</div>
 

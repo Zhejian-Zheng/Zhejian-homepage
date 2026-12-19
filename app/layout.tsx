@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { GeistSans } from "geist/font/sans";
 import localFont from "next/font/local";
 import { LanguageProvider } from "./components/language";
@@ -34,7 +35,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 	return (
 		<html lang={language === "zh" ? "zh-CN" : "en"}>
 			<body className={`${GeistSans.variable} ${plex.variable} ${jetbrains.variable} min-h-screen bg-field-ink text-field-paper antialiased`}>
-				<a className="skip-link" href="#main-content">{language === "zh" ? "跳到主要内容" : "Skip to main content"}</a>
+				<Link className="skip-link" href="#main-content">{language === "zh" ? "跳到主要内容" : "Skip to main content"}</Link>
 				<DigitalBackdrop />
 				<LanguageProvider initialLanguage={language}>
 					<SiteNav />

@@ -35,6 +35,7 @@ export default function DigitalBackdrop() {
 		const finePointer = window.matchMedia("(pointer: fine)");
 		let width = 0;
 		let height = 0;
+		let animate = false;
 		let frame = 0;
 		let lastFrame = 0;
 		let time = 0;
@@ -48,7 +49,7 @@ export default function DigitalBackdrop() {
 			ripples = ripples.filter(ripple => time - ripple.born < 1.8);
 			for (const cell of cells) {
 				const x = cell.x;
-				const offset = cell.y + (reduced.matches ? 0 : time * cell.speed);
+				const offset = cell.y + (animate ? time * cell.speed : 0);
 				// Positive modulo keeps upward streams wrapping at the bottom as well.
 				const y = ((offset % loopHeight) + loopHeight) % loopHeight - 30;
 				let dx = 0;
@@ -85,9 +86,11 @@ export default function DigitalBackdrop() {
 		};
 		const sync = () => {
 			cancelAnimationFrame(frame);
+			// Read the motion preference on change, outside the per-glyph drawing loop.
+			animate = !document.hidden && !reduced.matches;
 			ripples = [];
 			draw();
-			if (!document.hidden && !reduced.matches) {
+			if (animate) {
 				lastFrame = performance.now();
 				frame = requestAnimationFrame(tick);
 			}
@@ -115,7 +118,7 @@ export default function DigitalBackdrop() {
 			draw();
 		};
 		const pointerMove = (event: PointerEvent) => {
-			if (reduced.matches || !finePointer.matches || event.pointerType === "touch" || time - lastRipple < .12) return;
+			if (!animate || !finePointer.matches || event.pointerType === "touch" || time - lastRipple < .12) return;
 			lastRipple = time;
 			ripples.push({ x: event.clientX, y: event.clientY, born: time });
 			if (ripples.length > 5) ripples.shift();
